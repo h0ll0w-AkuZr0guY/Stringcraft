@@ -69,6 +69,15 @@ class LocalHostTests(unittest.TestCase):
     def test_job_authentication_required(self):
         self.assertEqual(self.client.get("/api/v1/jobs/missing").status_code, 401)
 
+    def test_static_entry_and_errors_cannot_be_cached(self):
+        for url in ("/", "/index.html", "/assets/chunk-from-old-build.js"):
+            self.assertEqual(self.client.get(url).headers["Cache-Control"], "no-store")
+
+    def test_rechecking_local_runtime_requires_authorization(self):
+        self.assertEqual(self.client.post("/api/v1/runtime-check").status_code, 401)
+        with patch.object(server, "ENGINE", {"status": "checking", "ready": False}):
+            self.assertEqual(self.client.post("/api/v1/runtime-check", headers=self.headers).json()["status"], "checking")
+
     def test_project_bundles_reject_invalid_zip_with_a_clear_client_error(self):
         response = self.client.post(
             "/api/v1/project-bundles/import",

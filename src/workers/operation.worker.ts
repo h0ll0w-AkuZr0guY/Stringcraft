@@ -11,6 +11,7 @@ self.onmessage = async (
       | "analyzeTiming"
       | "analyzeHarmony"
       | "analyzeTimeline"
+      | "finishSolo"
       | "recommendCapos";
     args: unknown[];
   }>,

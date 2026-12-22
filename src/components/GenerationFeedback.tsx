@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { LoaderCircle, CheckCircle2, AlertCircle } from "lucide-react";
 import { useWorkbenchContext } from "../hooks/WorkbenchContext";
+import { pagesEdition } from "../edition";
 
 export default function GenerationFeedback({
   result = false,
@@ -97,18 +98,17 @@ export default function GenerationFeedback({
           ))}
         {!running && task.status !== "success" && (
           <>
-            {task.message.includes("没有找到可用和弦") &&
-              c.goal === "accompaniment" && (
-                <button
-                  className="button secondary small"
-                  onClick={() => {
-                    c.setGoal("melody");
-                    c.notify("已选择单线旋律练习，请点击生成吉他编配。");
-                  }}
-                >
-                  改用单线旋律练习
-                </button>
-              )}
+            {task.recovery === "melody" && (
+              <button
+                className="button secondary small"
+                onClick={() => {
+                  c.setGoal("melody");
+                  void c.generate("melody");
+                }}
+              >
+                生成单线练习谱
+              </button>
+            )}
             {task.recovery === "plugins" ? (
               <button
                 disabled={!!c.busy}
@@ -117,7 +117,8 @@ export default function GenerationFeedback({
               >
                 修复所需插件
               </button>
-            ) : task.recovery === "structure" ? (
+            ) : task.recovery === "structure" ||
+              (task.recovery === "melody" && !pagesEdition) ? (
               <button
                 className="button secondary small"
                 onClick={showStructure}
@@ -132,7 +133,7 @@ export default function GenerationFeedback({
               >
                 创建 v2 副本
               </button>
-            ) : (
+            ) : task.recovery !== "melody" ? (
               <button
                 disabled={!!c.busy}
                 className="button secondary small"
@@ -140,7 +141,7 @@ export default function GenerationFeedback({
               >
                 重新生成
               </button>
-            )}
+            ) : null}
             {result && (
               <button
                 className="text-button"

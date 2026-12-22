@@ -32,6 +32,8 @@ export interface ProjectTrack {
   score?: MusicalScore;
   melody?: NoteEvent[];
   melodyEvidence?: NoteEvent[];
+  soloLine?: import("./solo").SoloLine & { bpm: number; pickup: number };
+  pickedOpening?: import("./solo").Opening;
   phraseEvidence?: NoteEvent[];
   harmonyAnalysis?: HarmonyAnalysis;
   analysisRevision?: string;

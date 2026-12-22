@@ -4,7 +4,7 @@ import midiPackage from "@tonejs/midi";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { demoProject } from "../../packages/music/demo";
 const { Midi } = midiPackage;
-test("hidden legacy components have an explicit repair path before analysis", async ({
+test("upgrades an enabled legacy component before analyzing the same upload", async ({
   page,
 }) => {
   await page.goto("./");
@@ -38,14 +38,6 @@ test("hidden legacy components have an explicit repair path before analysis", as
   await expect(
     page.getByRole("button", { name: "上传音频 / MIDI", exact: true }),
   ).toBeEnabled();
-  await page
-    .getByTestId("whole-audio-input")
-    .setInputFiles("tests/fixtures/audio/clean-melody.wav");
-  await expect(page.getByRole("status")).toContainText("工作台组件需要更新");
-  await page
-    .getByRole("button", { name: "修复工作台组件", exact: true })
-    .click();
-  await expect(page.getByRole("status")).toContainText("工作台组件已修复");
   await page
     .getByTestId("whole-audio-input")
     .setInputFiles("tests/fixtures/audio/clean-melody.wav");

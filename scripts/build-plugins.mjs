@@ -62,10 +62,10 @@ catalog.push({
   audience: "user",
   maturity: "experimental",
   bundle: "local",
-  version: "0.4.0",
+  version: "0.5.1",
   sdk: 1,
   description:
-    "完整环境：HTDemucs GPU 分离、Basic Pitch ONNX、音频和弦分析；以实际探测为准",
+    "完整环境：HTDemucs GPU 分离、Basic Pitch ONNX、双路和弦推断与节拍估计；以实际探测为准",
   capabilities: ["separator", "transcriber"],
   runtime: "local",
   license: "MIT / Apache-2.0",

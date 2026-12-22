@@ -441,9 +441,17 @@ export function recommendForScore(
             (100 -
               missing * 25 -
               missingMelody * 20 -
-              plan.grips.reduce((s, g) => s + g.transition, 0) -
+              plan.grips.reduce(
+                (s, g) =>
+                  s +
+                  g.transition +
+                  Math.min(4, g.endBeat - g.beat) *
+                    ((g.shape.barre ? 1.2 : 0) +
+                      0.22 * Math.max(0, Math.max(...g.shape.frets) - 3)),
+                0,
+              ) -
               capo * 0.8 -
-              Math.max(0, capo - 5) * 1.2) *
+              Math.max(0, capo - 4) * (1.2 + plan.grips.length * 0.38)) *
               100,
           ) / 100,
       };

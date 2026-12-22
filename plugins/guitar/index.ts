@@ -276,14 +276,17 @@ export function recommend(
         sum + (p.length ? 10 - Math.min(...p.map((x) => x.fret)) * 0.07 : 0)
       );
     }, 0) -
-    capo * 0.1;
+    capo * (0.1 + notes.length * 0.025) -
+    Math.max(0, capo - 5) * notes.length * 0.06;
   return Array.from({ length: 10 }, (_, capo) => ({
     capo,
     score: score(capo),
   })).sort((a, b) => b.score - a.score);
 }
+import { finishSolo } from "./finish";
 export default {
   ...guitarPerformancePlugin,
+  finishSolo,
   instrument: guitar,
   arrange,
   recommendCapos: (notes, options) =>

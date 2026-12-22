@@ -8,7 +8,15 @@ import {
   type MusicProject,
   type NoteEvent,
 } from "../contracts";
-import { catalog, install, installed, invoke, load } from "../plugin-host";
+import {
+  catalog,
+  ensureBundledPlugin,
+  install,
+  installed,
+  invoke,
+  load,
+} from "../plugin-host";
+import { makeMenu, soloControls } from "./solo-advisor";
 import type { AISettings } from "./advisor";
 import { arrangementRevision } from "./arrangement-revision";
 import { projectHarmony } from "./harmony";
@@ -26,7 +34,7 @@ export type GenerationPhase =
   | "等待可选 AI 建议"
   | "生成谱面"
   | "校验并保存谱面";
-export type Recovery = "plugins" | "structure" | "upgrade" | "retry";
+export type Recovery = "plugins" | "structure" | "upgrade" | "retry" | "melody";
 export interface PluginProblem {
   id: string;
   name: string;
@@ -55,12 +63,13 @@ export async function generationPlugins(): Promise<PluginProblem[]> {
     const expected = list.find((m) => m.id === id);
     if (!expected)
       throw new Error("本地包缺少必要的插件目录，请重新解压完整包。");
+    await ensureBundledPlugin(expected);
     const actual = await installed(id);
     const reason = !actual?.code
       ? "missing"
       : !actual.enabled
         ? "disabled"
-        : actual.manifest.sha256 !== expected.sha256
+        : !actual.pinned && actual.manifest.sha256 !== expected.sha256
           ? "update"
           : null;
     if (reason) result.push({ id, name: expected.name, reason });
@@ -74,7 +83,11 @@ export async function repairGenerationPlugins(problems: PluginProblem[]) {
 }
 export async function runGeneration(
   project: MusicProject,
-  options: ArrangeOptions & { autoCapo: boolean; useAI: boolean },
+  options: ArrangeOptions & {
+    autoCapo: boolean;
+    useAI: boolean;
+    polish?: boolean;
+  },
   ai: AISettings,
   signal: AbortSignal,
   phase: (phase: GenerationPhase) => void,
@@ -118,7 +131,7 @@ export async function runGeneration(
       ? await invoke<NoteEvent[]>(
           "melody-tracker",
           "extractMelody",
-          [musicalInput],
+          [project.tracks?.length ? routed.leadInput : musicalInput],
           signal,
         )
       : undefined;
@@ -191,7 +204,7 @@ export async function runGeneration(
   if (options.goal === "accompaniment" && !score.chords.length)
     throw new GenerationError(
       "没有找到可用和弦。请补充和弦，或选择单线旋律练习；已有谱面已保留。",
-      "structure",
+      "melody",
     );
   mark("寻找可用指型");
   const candidates = (
@@ -209,7 +222,7 @@ export async function runGeneration(
     );
   let capo = options.autoCapo ? candidates[0].capo : options.capo;
   let advice = "";
-  if (options.useAI && options.autoCapo) {
+  if (options.useAI && options.autoCapo && !options.polish) {
     mark("等待可选 AI 建议");
     try {
       if (!(await installed("bailian-advisor")))
@@ -252,6 +265,10 @@ export async function runGeneration(
   );
   arrangement.sourceTrackIds = routed.ids;
   arrangement.profile = options.profile;
+  if (options.goal === "melody") {
+    arrangement.goal = "melody";
+    arrangement.score ??= sourceScore;
+  }
   if (!arrangement.notes.length)
     throw new GenerationError(
       "这次没有生成可弹奏音符。请检查和弦、节奏与锁定设置；已有谱面已保留。",
@@ -279,5 +296,89 @@ export async function runGeneration(
     pluginVersions,
   };
   validateProject(next);
+  if (options.polish) {
+    const vocal = project.tracks?.find((t) => t.role === "vocal");
+    const line = vocal?.soloLine;
+    const backing = project.tracks?.find((t) => t.role === "instrumental");
+    if (
+      !line?.line.length ||
+      !backing ||
+      line.bpm !== project.bpm ||
+      line.pickup !== (project.score?.pickupBeats ?? 0) ||
+      options.goal !== "fingerstyle" ||
+      options.difficulty !== "normal" ||
+      options.transpose !== 0 ||
+      project.arrangement?.notes.some((n) => n.locked)
+    )
+      throw new GenerationError(
+        "需要已对齐的人声分轨和未移调的日常指弹。原谱已保留。",
+      );
+    const picked = backing.pickedOpening;
+    const menu = makeMenu(
+      next,
+      line,
+      !!picked &&
+        capo === 0 &&
+        Math.abs(picked.bpm - project.bpm) < 1 &&
+        picked.bars * 4 <= line.line[0].step / line.div + 1,
+    );
+    mark("等待可选 AI 建议");
+    try {
+      const advisor = (await catalog()).find((m) => m.id === "bailian-advisor");
+      if (!advisor) throw Error();
+      await ensureBundledPlugin(advisor);
+      const plugin = await load(advisor.id);
+      signal.throwIfAborted();
+      const choice = await plugin.adviseSolo!(ai, menu, signal);
+      const config = soloControls(next, menu, choice);
+      mark("生成谱面");
+      const polished = await invoke<Arrangement>(
+        "guitar-standard",
+        "finishSolo",
+        [next, line, config],
+        signal,
+      );
+      const updated = {
+        ...next,
+        arrangement: polished,
+        arrangementDraft: undefined,
+      };
+      mark("校验并保存谱面");
+      validateProject(updated);
+      const k = menu.keyPlans[choice.key];
+      const names = [
+        "C",
+        "D♭",
+        "D",
+        "E♭",
+        "E",
+        "F",
+        "F♯",
+        "G",
+        "A♭",
+        "A",
+        "B♭",
+        "B",
+      ];
+      const ending = {
+        keep: "保留收尾",
+        trim: "略去弱尾音",
+        tonic: "回到主和弦",
+      }[menu.endings[choice.ending].mode];
+      advice =
+        "AI 润色完成 · " +
+        names[k.tonic] +
+        (k.shift ? " → " + names[k.finalTonic] : "") +
+        " · " +
+        config.fills!.length +
+        " 段器乐 · " +
+        ending +
+        "。";
+      return { project: updated, capo, advice };
+    } catch {
+      signal.throwIfAborted();
+      advice = "AI 润色未通过请求或演奏校验，已使用本地底稿。";
+    }
+  }
   return { project: next, capo, advice };
 }

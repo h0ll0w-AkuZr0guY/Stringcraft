@@ -21,6 +21,7 @@ export interface GuitarAction {
   articulation?: {
     damp?: boolean;
     releaseSeconds?: number;
+    balanceSample?: boolean;
     sustainOffset?: number;
   };
 }

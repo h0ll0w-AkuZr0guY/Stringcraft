@@ -1,14 +1,14 @@
 {
   "name": "stringcraft",
-  "version": "0.2.1",
+  "version": "0.2.2-rc.2",
   "private": true,
   "type": "module",
   "description": "A local-first, extensible polyphonic note editor and instrument workbench",
   "license": "Apache-2.0",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
-    "build": "tsc -b && node scripts/build-plugins.mjs && node scripts/build-docs.mjs && node scripts/collect-licenses.mjs && vite build",
-    "build:pages": "tsc -b && node scripts/build-plugins.mjs && node scripts/build-docs.mjs && node scripts/collect-licenses.mjs && vite build --mode pages --outDir dist-pages && node scripts/verify-pages-build.mjs",
+    "build": "tsc -b && node scripts/build-plugins.mjs && node scripts/build-docs.mjs && node scripts/collect-licenses.mjs && vite build && node scripts/verify-web-build.mjs dist",
+    "build:pages": "tsc -b && node scripts/build-plugins.mjs && node scripts/build-docs.mjs && node scripts/collect-licenses.mjs && vite build --mode pages --outDir dist-pages && node scripts/verify-web-build.mjs dist-pages && node scripts/verify-pages-build.mjs",
     "preview": "vite preview --host 127.0.0.1",
     "test": "vitest run",
     "test:e2e": "playwright test",

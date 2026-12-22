@@ -25,6 +25,7 @@ export const openVoicings: Voicing[] = [
   shape("G-common", 7, "major", [3, 3, 0, 0, 2, 3], [4, 3, 0, 0, 1, 2]),
   shape("A", 9, "major", [0, 2, 2, 2, 0, -1], [0, 3, 2, 1, 0, 0]),
   shape("Am", 9, "minor", [0, 1, 2, 2, 0, -1], [0, 1, 3, 2, 0, 0]),
+  shape("Bm-open-D", 11, "minor", [2, 3, 4, 0, 2, -1], [2, 3, 4, 0, 1, 0]),
   shape("Dm", 2, "minor", [1, 3, 2, 0, -1, -1], [1, 3, 2, 0, 0, 0]),
   shape("Em", 4, "minor", [0, 0, 0, 2, 2, 0], [0, 0, 0, 3, 2, 0]),
   shape("F-small", 5, "major", [1, 1, 2, 3, -1, -1], [1, 1, 2, 3, 0, 0], {
@@ -89,7 +90,7 @@ export function voicings(
           root,
           quality,
           [a, a + (minor ? 1 : 2), a + (seventh ? 0 : 2), a + 2, a, -1],
-          [1, minor ? 2 : 4, seventh ? 1 : 3, minor ? 3 : 2, 1, 0],
+          [1, minor ? 2 : 4, seventh ? 1 : minor ? 4 : 3, minor ? 3 : 2, 1, 0],
           { fret: a, fromString: 1, toString: 5 },
         ),
       );

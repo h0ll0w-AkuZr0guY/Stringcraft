@@ -58,14 +58,14 @@ export default function APISettingsDialog({
       </section>
       {!pagesEdition && (
         <section>
-          <h3>AI 变调夹建议</h3>
+          <h3>云端编配助手</h3>
           <label className="inline-check">
             <input
               type="checkbox"
               checked={c.useAI}
               onChange={(e) => c.setUseAI(e.target.checked)}
             />
-            启用 AI 建议
+            自动选择变调夹
           </label>
           <div className="settings-fields">
             <label>
@@ -95,7 +95,9 @@ export default function APISettingsDialog({
           </label>
           <p className="settings-privacy">
             <LockKeyhole size={16} />
-            开启后仅提交变调夹候选评分、音符数量与难度。请求可能产生费用。
+            自动选夹只提交候选评分、音符数量和难度。独奏指弹的「AI
+            润色」需单独点击，只发送速度、调性候选、器乐空档统计和收尾选项。两项均可能产生费用。仅使用可信的
+            HTTPS 接口，需兼容 OpenAI Chat Completions。密钥仅本次会话有效。
           </p>
           <button
             className="button secondary small"

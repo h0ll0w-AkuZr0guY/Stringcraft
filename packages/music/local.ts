@@ -20,6 +20,7 @@ export interface LocalCapabilities {
   local: boolean;
   appVersion: string;
   buildSha: string;
+  builtAt?: string;
   engine: LocalEngineState;
   plugin: { installed: boolean; ffmpeg: boolean };
 }
@@ -27,6 +28,7 @@ export async function localCapabilities(): Promise<LocalCapabilities | null> {
   try {
     const r = await fetch("/api/v1/capabilities", {
       signal: AbortSignal.timeout(1500),
+      cache: "no-store",
     });
     if (!r.ok || !r.headers.get("content-type")?.includes("json")) return null;
     return await r.json();
@@ -59,6 +61,12 @@ async function authenticatedResponse(path: string, init?: RequestInit) {
 }
 async function request(path: string, init?: RequestInit) {
   return (await authenticatedResponse(path, init)).json();
+}
+export function recheckLocalRuntime(): Promise<LocalEngineState> {
+  return request("runtime-check", {
+    method: "POST",
+    signal: AbortSignal.timeout(5000),
+  });
 }
 export function localPluginInbox(): Promise<string[]> {
   return request("plugin-inbox");
@@ -129,12 +137,14 @@ export async function analyzeLocal(
 }
 
 export interface LocalAnalysisResult {
+  pulse?: { bpm: number; downbeat: number; strength: number } | null;
   tracks?: import("../contracts").ProjectTrack[];
   duration: number;
   bpm: number;
   notes: NoteEvent[];
   harmonyAnalysis?: HarmonyAnalysis;
   melodyEvidence?: NoteEvent[];
+  soloLine?: import("../contracts/tracks").ProjectTrack["soloLine"];
   phraseEvidence?: NoteEvent[];
   executions?: ModelExecution[];
   warnings?: string[];
@@ -194,12 +204,13 @@ export async function analyzeSavedTrack(
   signal: AbortSignal,
   progress: (j: Job) => void,
   backingAssetId?: string,
+  grid?: { bpm: number; pickup: number },
 ): Promise<LocalAnalysisResult> {
   const job: Job = await request("jobs/from-asset", {
     method: "POST",
     signal,
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ assetId, operation, backingAssetId }),
+    body: JSON.stringify({ assetId, operation, backingAssetId, grid }),
   });
   const cancel = () => {
     void request("jobs/" + job.id, { method: "DELETE" }).catch(() => {});

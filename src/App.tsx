@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import UnifiedWorkspace from "./components/UnifiedWorkspace";
 
-import { saveProject } from "../packages/storage";
+import { listProjects, saveProject } from "../packages/storage";
 import PluginCenter from "./components/PluginCenter";
 
 import APISettingsDialog from "./components/APISettingsDialog";
@@ -34,6 +34,72 @@ export default function App() {
   const latest = useRef(controller);
   latest.current = controller;
   const host = nativeHost();
+  const [moduleFailed, setModuleFailed] = useState(false);
+  const [reloading, setReloading] = useState(false);
+  useEffect(() => {
+    const failed = () => setModuleFailed(true);
+    window.addEventListener("vite:preloadError", failed);
+    return () => window.removeEventListener("vite:preloadError", failed);
+  }, []);
+  useEffect(() => {
+    if (!controller.ready) return;
+    const resume = sessionStorage.getItem("stringcraft:reload-project");
+    if (!resume) return;
+    sessionStorage.removeItem("stringcraft:reload-project");
+    void listProjects()
+      .then(async (projects) => {
+        const state: Pick<
+          typeof controller,
+          "mode" | "view" | "activeTrackId"
+        > & {
+          id: string;
+          position: number;
+        } = JSON.parse(resume);
+        const project = projects.find((item) => item.id === state.id);
+        const current = latest.current;
+        if (project && (await current.openProject(project))) {
+          current.setMode(state.mode);
+          current.setView(state.view);
+          if (state.activeTrackId) current.selectTrack(state.activeTrackId);
+          current.seek(state.position);
+        }
+      })
+      .catch(() =>
+        latest.current.notify("请从我的作品中重新打开已保存的项目。"),
+      );
+  }, [controller.ready]);
+  async function saveAndReload() {
+    if (reloading || controller.busy) return;
+    setReloading(true);
+    try {
+      if (
+        controller.project.sourceKind !== "demo" ||
+        controller.saved !== "原创示例 · 尚未修改"
+      ) {
+        await saveProject(controller.project);
+        sessionStorage.setItem(
+          "stringcraft:reload-project",
+          JSON.stringify({
+            id: controller.project.id,
+            mode: controller.mode,
+            view: controller.view,
+            activeTrackId: controller.activeTrackId,
+            position: controller.transport.snapshot().position,
+          }),
+        );
+      }
+      if (host) {
+        host.postMessage("reload-workbench");
+      } else {
+        const url = new URL(location.href);
+        url.searchParams.set("refresh", String(Date.now()));
+        location.replace(url);
+      }
+    } catch {
+      controller.notify("项目暂未保存，请先导出项目再重新加载。");
+      setReloading(false);
+    }
+  }
   useEffect(() => {
     if (!host) return;
     const receive = (event: Event) => {
@@ -41,6 +107,7 @@ export default function App() {
       const value = (event as MessageEvent).data;
       if (typeof value === "string" && value.startsWith("runtime:"))
         controller.notify(value.slice(8));
+      if (value === "reload-failed") setReloading(false);
       switch ((event as MessageEvent).data) {
         case "open-settings":
           controller.setSettings(true);
@@ -80,6 +147,18 @@ export default function App() {
   }, [host, controller.ready]);
   return (
     <WorkbenchContext.Provider value={controller}>
+      {(moduleFailed || controller.localConnection === "outdated") && (
+        <div className="workspace-reload" role="alert">
+          <span>工作台资源加载失败。保存当前作品后重新加载。</span>
+          <button
+            className="button secondary small"
+            disabled={reloading || !!controller.busy}
+            onClick={() => void saveAndReload()}
+          >
+            保存并重新加载
+          </button>
+        </div>
+      )}
       <WorkbenchView controller={controller} />
     </WorkbenchContext.Provider>
   );

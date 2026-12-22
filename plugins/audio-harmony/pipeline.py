@@ -9,7 +9,7 @@ import time
 import threading
 import numpy as np
 
-VERSION = "0.4.0"
+VERSION = "0.5.1"
 DEMUCS_SHA256 = "8726e21a993978c7ba086d3872e7608d7d5bfca646ca4aca459ffda844faa8b4"
 
 
@@ -390,10 +390,20 @@ def run(source, output, emit, offset=0.0, seconds=1800.0):
     (output / "cqt-harmony.json").write_text(json.dumps(cqt), encoding="utf-8")
     from neural import analyze
 
+    from decoder import decode
+    from pulse import estimate_grid
+
+    separated_frames, mix_frames = [], []
     harmony = analyze(
-        (mapping["other"] + mapping["bass"]).mean(1), rate, duration, device
+        (mapping["other"] + mapping["bass"]).mean(1), rate, duration, device, separated_frames
     )
-    direct = analyze(audio.mean(1), rate, duration, device)
+    direct = analyze(audio.mean(1), rate, duration, device, mix_frames)
+    grid = estimate_grid(mapping["drums"].mean(1), mapping["bass"].mean(1), rate, harmony["segments"])
+    harmony = decode(harmony, separated_frames, mix_frames, grid)
+    from picking import opening
+    intro = opening(audio.mean(1), mapping["vocals"].mean(1), mapping["drums"].mean(1), rate, notes, grid)
+    if intro:
+        next(t for t in tracks if t["role"] == "instrumental")["pickedOpening"] = intro
     weights = next(
         (Path(os.environ["TORCH_HOME"]) / "hub/checkpoints").glob("955717e8*.th")
     )
@@ -418,7 +428,8 @@ def run(source, output, emit, offset=0.0, seconds=1800.0):
     decoded.unlink(missing_ok=True)
     return {
         "duration": duration,
-        "bpm": 120.0,
+        "bpm": grid["bpm"] if grid else 120.0,
+        "pulse": grid,
         "notes": notes,
         "melodyEvidence": melody_evidence,
         "tracks": tracks,

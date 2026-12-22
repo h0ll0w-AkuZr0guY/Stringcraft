@@ -36,7 +36,11 @@ export function addInnerVoice(
       const section = score.sections.find(
           (s) => s.beat <= bar && s.endBeat > bar,
         ),
-        beats = section?.energy === "gentle" ? [1] : [1, 3];
+        beats =
+          section?.energy === "gentle" ||
+          (options.difficulty === "hard" && melody.length > 1)
+            ? [1]
+            : [1, 3];
       for (const offset of beats) {
         const beat = bar + offset;
         if (beat >= grip.endBeat - 0.01 || beat >= bar + length - 0.01)

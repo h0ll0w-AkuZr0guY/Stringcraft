@@ -42,7 +42,7 @@ def transcribe_track(path, prefix="instrumental"):
     )
 
 
-def analyze_saved_track(source, output, vocal, emit, backing=None):
+def analyze_saved_track(source, output, vocal, emit, backing=None, grid=None):
     import soundfile as sf
     from melody import vocal_melody
 
@@ -72,7 +72,18 @@ def analyze_saved_track(source, output, vocal, emit, backing=None):
             if support_rate != rate or len(support) != len(audio):
                 raise ValueError("Stem clocks differ")
         evidence = vocal_melody(audio.mean(1), support.mean(1), rate, notes, emit, phrases)
+    extra = {}
+    if vocal and grid and backing and 3 <= duration <= 600:
+        from scipy.signal import resample_poly
+        from phrase_line import voice_frames, phrase_line
+
+        emit(dict(type="progress", progress=.95, message="按乐句对齐人声与器乐起音"))
+        frames = voice_frames(resample_poly(audio.mean(1), 11025, rate))
+        accompaniment, _ = transcribe_track(backing)
+        line = phrase_line(frames, accompaniment, notes, grid["bpm"], grid["pickup"], duration)
+        extra["soloLine"] = {**grid, **line}
     return dict(
+        **extra,
         duration=duration,
         bpm=120.0,
         notes=notes,

@@ -1,6 +1,7 @@
 import { extractMelody } from "../plugins/melody";
 import { beforeEach, expect, it, vi } from "vitest";
 import { demoProject } from "../packages/music/demo";
+import { finishSolo } from "../plugins/guitar/finish";
 import { arrange } from "../plugins/guitar";
 import { planArrangement } from "../plugins/arrangement-planner";
 const state = vi.hoisted(() => ({
@@ -20,6 +21,7 @@ vi.mock("../packages/plugin-host", () => ({
       "guitar-samples",
       "standard-exporters",
       "arrangement-planner",
+      "bailian-advisor",
     ].map((id) => ({ id, name: id, sha256: "current" })),
   installed: async (id: string) => ({
     code: "code",
@@ -30,13 +32,27 @@ vi.mock("../packages/plugin-host", () => ({
     },
   }),
   install: vi.fn(),
+  ensureBundledPlugin: vi.fn(),
   load: async () => ({
+    adviseSolo: async (
+      _: unknown,
+      m: import("../packages/contracts/solo").SoloMenu,
+    ) => {
+      state.cancel?.abort();
+      if (!state.ai) throw Error("unreachable");
+      return {
+        key: 0,
+        ending: 0,
+        fills: m.gaps.map((_, gap) => ({ gap, style: "sparse" })),
+      };
+    },
     advise: async () => {
       state.cancel?.abort();
       throw new Error("provider failure");
     },
   }),
   invoke: vi.fn(async (id: string, method: string, args: any[]) => {
+    if (method === "finishSolo") return finishSolo(args[0], args[1], args[2]);
     if (method === "extractMelody") return extractMelody(args[0]);
     if (method === "planArrangement") return planArrangement(args[0], args[1]);
     if (method === "analyzeHarmony") return args[1];
@@ -69,6 +85,7 @@ beforeEach(() => {
   state.empty = false;
   state.invalid = false;
   state.cancel = null;
+  state.ai = false;
   vi.clearAllMocks();
 });
 it("returns a validated new project, preserving the original, and exposes worker phases", async () => {
@@ -130,7 +147,7 @@ it("unknown harmony offers a concrete correction path without inventing chords",
   p.score!.chords = [];
   await expect(
     runGeneration(p, options, ai, new AbortController().signal, () => {}),
-  ).rejects.toMatchObject({ recovery: "structure" });
+  ).rejects.toMatchObject({ recovery: "melody" });
 });
 it("cancelling optional advice cannot fall back into generation", async () => {
   const control = new AbortController();
@@ -194,4 +211,65 @@ it("direct whole-file melody generation does not treat the initial empty score a
   expect(result.project.arrangement!.notes.length).toBeGreaterThan(0);
   expect(result.project.melody.length).toBeGreaterThan(0);
   expect(p).toEqual(before);
+});
+const soloOptions = { ...options, goal: "fingerstyle" as const, polish: true };
+function soloProject() {
+  const p = demoProject();
+  p.tracks = [
+    { id: "back", role: "instrumental", name: "back", notes: p.notes },
+    {
+      id: "voice",
+      role: "vocal",
+      name: "v",
+      notes: p.melody,
+      soloLine: {
+        bpm: p.bpm,
+        pickup: 0,
+        offset: 0,
+        div: 2,
+        line: p.melody.map((n, i) => ({
+          step: 2 * i,
+          end: 2 * i + 1,
+          midi: n.pitch.midi,
+          power: 0.8,
+        })),
+      },
+    },
+  ];
+  return p;
+}
+it("network failure retains the validated local solo", async () => {
+  const p = soloProject();
+  const result = await runGeneration(
+    p,
+    soloOptions,
+    ai,
+    new AbortController().signal,
+    () => {},
+  );
+  expect(result.advice).toContain("本地底稿");
+  expect(result.project.arrangement?.notes.length).toBeGreaterThan(0);
+});
+it("validated solo goes through the guitar worker without editing source tracks", async () => {
+  const p = soloProject(),
+    original = structuredClone(p);
+  state.ai = true;
+  const result = await runGeneration(
+    p,
+    soloOptions,
+    ai,
+    new AbortController().signal,
+    () => {},
+  );
+  expect(result.advice).toContain("润色完成");
+  expect(result.project.arrangement?.performance?.issues).toEqual([]);
+  expect(p).toEqual(original);
+});
+it("cancel during polish never commits the fallback", async () => {
+  const control = new AbortController();
+  state.cancel = control;
+  await expect(
+    runGeneration(soloProject(), soloOptions, ai, control.signal, () => {}),
+  ).rejects.toThrow();
+  expect(control.signal.aborted).toBe(true);
 });

@@ -74,6 +74,7 @@ export interface GuitarNote extends NoteEvent {
   articulation?: {
     damp?: boolean;
     releaseSeconds?: number;
+    balanceSample?: boolean;
     sustainOffset?: number;
   };
 }
@@ -226,6 +227,11 @@ export interface MusicPlugin {
   instrument?: InstrumentDefinition;
   extractMelody?: (notes: NoteEvent[]) => NoteEvent[];
   arrange?: (notes: NoteEvent[], options: ArrangeOptions) => Arrangement;
+  finishSolo?: (
+    p: MusicProject,
+    line: import("./solo").SoloLine,
+    config: import("./solo").SoloOptions,
+  ) => Arrangement;
   recommendCapos?: (
     notes: NoteEvent[],
     options: ArrangeOptions,
@@ -261,6 +267,11 @@ export interface MusicPlugin {
     tone: string,
     progress?: (processed: number, total: number) => void,
   ) => Promise<{ data: ArrayBuffer; fallback: number }>;
+  adviseSolo?: (
+    settings: { key: string; endpoint: string; model: string },
+    menu: import("./solo").SoloMenu,
+    signal?: AbortSignal,
+  ) => Promise<import("./solo").SoloChoice>;
   advise?: (
     settings: { key: string; endpoint: string; model: string },
     candidates: { capo: number; score: number }[],
@@ -384,6 +395,37 @@ export function validateProject(value: unknown): asserts value is MusicProject {
       validateNotes(track.notes);
       if (track.notes.some((n) => n.start + n.duration > p.duration + 0.01))
         throw new Error("轨道音符超出项目");
+      if (track.soloLine) {
+        const f = track.soloLine;
+        if (
+          track.role !== "vocal" ||
+          !Number.isFinite(f.bpm) ||
+          f.bpm < 40 ||
+          f.bpm > 240 ||
+          !Number.isFinite(f.pickup) ||
+          f.pickup < 0 ||
+          f.pickup > 4 ||
+          !Number.isFinite(f.offset) ||
+          f.offset < 0 ||
+          f.offset > 4.25 ||
+          ![2, 4].includes(f.div) ||
+          !Array.isArray(f.line) ||
+          f.line.some(
+            (n, i) =>
+              !Number.isInteger(n.step) ||
+              n.step < 0 ||
+              !Number.isInteger(n.end) ||
+              n.end <= n.step ||
+              (i > 0 && f.line[i - 1].end > n.step) ||
+              n.end > Math.ceil((p.duration * f.bpm * f.div) / 60) + 1 ||
+              !Number.isInteger(n.midi) ||
+              n.midi < 0 ||
+              n.midi > 127 ||
+              !Number.isFinite(n.power),
+          )
+        )
+          throw new Error("人声乐句网格无效");
+      }
       if (track.score) validateScore(track.score);
       if (track.harmonyAnalysis)
         validateHarmony(track.harmonyAnalysis, p.duration);

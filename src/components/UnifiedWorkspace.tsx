@@ -1,4 +1,5 @@
 import { nativeHost, pagesEdition } from "../edition";
+import AnalysisEngine from "./AnalysisEngine";
 import PianoScore from "./PianoScore";
 import {
   Download,
@@ -147,7 +148,8 @@ export default function UnifiedWorkspace() {
           disabled={
             !c.ready ||
             !!c.busy ||
-            (c.local && c.engineState?.status === "checking")
+            (c.localMode === "accompaniment" &&
+              c.engineState?.status === "checking")
           }
           onClick={() =>
             instrument === "piano"
@@ -297,6 +299,22 @@ export default function UnifiedWorkspace() {
                 ? "生成吉他编配"
                 : "生成钢琴双手谱"}
           </button>
+          {!pagesEdition &&
+            instrument === "guitar" &&
+            c.goal === "fingerstyle" &&
+            c.difficulty === "normal" && (
+              <button
+                className="button secondary small"
+                disabled={!c.ready || !!c.busy}
+                title="先生成本地底稿，再发送匿名候选摘要给已配置的模型，可能产生费用"
+                onClick={() => {
+                  if (!c.ai.key.trim()) c.setSettings(true);
+                  else void c.generate("fingerstyle", true);
+                }}
+              >
+                AI 润色
+              </button>
+            )}
         </div>
       )}
       {reading && (
@@ -356,6 +374,26 @@ export default function UnifiedWorkspace() {
         </div>
       )}
       <SharedTransport professional={professional} />
+      {c.local && !controls && !reading && <AnalysisEngine compact />}
+      {pagesEdition &&
+        !reading &&
+        !!c.project.timingAnalysis?.candidates.length && (
+          <div className="analysis-engine analysis-engine-compact">
+            <span>参考速度 {c.project.bpm.toFixed(1)} BPM</span>
+            {c.project.timingAnalysis.candidates
+              .slice(0, 2)
+              .map((candidate) => (
+                <button
+                  key={candidate.bpm}
+                  className="button secondary small"
+                  disabled={!!c.busy}
+                  onClick={() => c.edit({ ...c.project, bpm: candidate.bpm })}
+                >
+                  使用 {candidate.bpm.toFixed(1)} BPM 候选
+                </button>
+              ))}
+          </div>
+        )}
       <div className="workspace-feedback">
         <GenerationFeedback result />
         {c.message.includes("工作台组件需要") && (
@@ -365,6 +403,17 @@ export default function UnifiedWorkspace() {
           >
             修复工作台组件
           </button>
+        )}
+        {c.analysisFailure && !c.busy && (
+          <div className="analysis-task" data-testid="analysis-failure">
+            <span>{c.analysisFailure}</span>
+            <button
+              className="button secondary small"
+              onClick={() => void c.retryAnalysis()}
+            >
+              重试此录音
+            </button>
+          </div>
         )}
         {c.busy && c.generation?.status !== "running" && (
           <div className="analysis-task">
@@ -420,6 +469,16 @@ export default function UnifiedWorkspace() {
                         : "暂无音符"}
                 </small>
               </button>
+              {!professional && t.asset && (
+                <button
+                  className="text-button"
+                  disabled={!!c.busy}
+                  aria-label={`试听${t.name}`}
+                  onClick={() => void c.playTracks([t.id], "audio")}
+                >
+                  试听
+                </button>
+              )}
               <div
                 className="track-actions"
                 hidden={!professional && c.monitorMode !== "mix"}

@@ -5,6 +5,7 @@ import type {
   NoteOverride,
   ProjectTrack,
 } from "../contracts";
+import { instrumentalBreaks, upperLine } from "./lead-routing";
 import { commitNotes, emptyNoteEditor, filteredNotes } from "./note-edits";
 export function projectTracks(p: MusicProject): ProjectTrack[] {
   const tracks = p.tracks?.length
@@ -115,13 +116,42 @@ export function arrangementTracks(
       "人声轨还没有旋律转录，请先分析人声；未使用混音或低音冒充。",
     );
   const input = lead ? editorTrackProject(p, lead.id) : p;
+  const notes = filteredNotes(input);
+  const backing =
+    goal === "fingerstyle" && instrumental && p.sourceKind === "audio"
+      ? instrumentalBreaks(
+          notes,
+          filteredNotes(editorTrackProject(p, instrumental.id)),
+          p.duration,
+        )
+      : [];
+  const evidence = lead?.melodyEvidence;
+  const extended =
+    goal === "fingerstyle" && lead?.phraseEvidence?.length && evidence?.length
+      ? [
+          ...evidence,
+          ...lead.phraseEvidence.filter(
+            (n) =>
+              n.score >= 0.85 &&
+              n.duration >= 0.11 &&
+              !evidence.some(
+                (e) =>
+                  e.start < n.start + n.duration + 0.03 &&
+                  e.start + e.duration > n.start - 0.03,
+              ),
+          ),
+        ].sort((a, b) => a.start - b.start)
+      : evidence;
   return {
-    notes: filteredNotes(input),
+    leadInput:
+      goal === "melody" && instrumental && p.sourceKind === "audio"
+        ? upperLine(notes)
+        : [...notes, ...backing],
+    notes,
     melodyEvidence:
       (phrasing && lead?.phraseEvidence?.length
         ? lead.phraseEvidence
-        : lead?.melodyEvidence) ??
-      (!instrumental ? p.melodyEvidence : undefined),
+        : extended) ?? (!instrumental ? p.melodyEvidence : undefined),
     bassEvidence:
       !phrasing || p.sourceKind !== "audio"
         ? undefined

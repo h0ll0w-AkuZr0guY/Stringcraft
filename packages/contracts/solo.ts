@@ -1,0 +1,57 @@
+export interface Opening {
+  bpm: number;
+  start: number;
+  bars: number;
+  attacks: { step: number; midi: number; strength: number; sourceId: string }[];
+}
+export interface SoloLine {
+  offset: number;
+  div: number;
+  line: {
+    step: number;
+    end: number;
+    midi: number;
+    power: number;
+    instrumental?: boolean;
+  }[];
+}
+export interface SoloOptions {
+  tonic?: number;
+  modulationBeat?: number;
+  shift?: number;
+  fills?: [number, number][];
+  cadence?: string;
+  dropLastGrip?: boolean;
+  styles?: { mode: "sparse" | "flow" | "lower"; repeat?: number }[];
+  dense?: boolean;
+  minActivation?: number;
+  lowerFrom?: number;
+  spacePitch?: number;
+}
+export interface SoloMenu {
+  bpm: number;
+  keyPlans: {
+    tonic: number;
+    finalTonic: number;
+    shift: number;
+    changeBeat: number;
+    fit: number;
+  }[];
+  gaps: {
+    start: number;
+    end: number;
+    attacks: number;
+    median: number;
+    repeatedPitch: number | null;
+  }[];
+  endings: {
+    mode: "keep" | "tonic" | "trim";
+    root: number;
+    preceding: number;
+  }[];
+}
+export interface SoloChoice {
+  key: number;
+  fills: { gap: number; style: "rest" | "sparse" | "flow" | "lower" }[];
+  ending: number;
+}

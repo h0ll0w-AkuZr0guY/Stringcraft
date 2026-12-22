@@ -181,7 +181,7 @@ test("simple mode gives immediate visible feedback, prevents duplicate generatio
   expect((await project(page)).arrangement.notes.length).toBeGreaterThan(0);
 });
 for (const change of ["old", "disabled"] as const)
-  test(`${change} plugin cache is explained and repaired explicitly`, async ({
+  test(`${change} plugin cache follows the upgrade and enable policy`, async ({
     page,
   }) => {
     await start(page);
@@ -191,13 +191,18 @@ for (const change of ["old", "disabled"] as const)
     await page
       .getByRole("button", { name: "生成吉他编配", exact: true })
       .click();
+    if (change === "old") {
+      await expect(page.getByTestId("generation-result")).toHaveAttribute(
+        "data-status",
+        "success",
+      );
+      return;
+    }
     await expect(page.getByTestId("generation-result")).toHaveAttribute(
       "data-status",
       "error",
     );
-    await expect(page.getByTestId("generation-result")).toContainText(
-      change === "old" ? "需要更新" : "已停用",
-    );
+    await expect(page.getByTestId("generation-result")).toContainText("已停用");
     expect((await project(page)).arrangement).toEqual(before.arrangement);
     await page
       .getByTestId("generation-result")

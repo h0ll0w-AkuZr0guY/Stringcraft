@@ -1,5 +1,11 @@
 # 开发指南
 
+### 用人工对齐的和弦片段复核
+
+在共享 Python 环境执行 `python scripts/evaluate-harmony.py --lab reference.lab direct-harmony.json separated-harmony.json project.json`。每行按空格写起秒、止秒、实音标签，例如 `0.0 1.5 E:min`。时间必须来自同一音频原点，变调夹与移调先换算成实音。空白区间不评分，N 区间单独统计误检。脚本拒绝重叠区间，漏掉的参考时长仍计入分母。按行输出方法、输入摘要与统计，使用工程 JSON 时读取识别时间轴。最终指法和实际发声还需单独检查。
+
+每组固定录音、谱本、选段和原始对照再开始调参。区分开发集和留出集。重复使用的选段只报告开发集表现。参考材料、录音、分轨和导出保留在工作区私有目录。
+
 ## 启动与调试
 
 Node.js 22+：`npm ci`，`npm run plugins:build`，`npm run docs:build`，`npm run dev`。工作台默认端口 5173。修改插件源码后重新执行插件构建，并在插件中心更新或卸载再安装；已安装版本不会被悄悄覆盖。

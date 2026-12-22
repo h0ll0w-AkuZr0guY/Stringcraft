@@ -1,5 +1,11 @@
 # 公共接口手册
 
+### 本地分轨 0.5 与乐句输入
+
+`LocalAnalysisResult.pulse` 可缺省或为 null。存在时包含 `bpm`、片段内首小节起点 `downbeat`（秒）和周期相对强度 `strength`（非概率）。只在新建音频项目时初始化速度和弱起，未确认状态保持可编辑。旧工程不迁移。和声的 method 为 `btc25-dual-pulse-v1`，缓存键按流水线版本隔离。
+
+`arrangementTracks` 返回编辑后的 `notes` 和用于主线追踪的 `leadInput`。和声仍读伴奏。后者只作为规划输入，不可覆盖检测轨。编配插件按秒选择起音，乐谱草稿的时值用拍记录。
+
 SDK v2 的音乐结构定义位于 `packages/contracts/score.ts`；SDK v1 兼容入口位于 `packages/contracts/index.ts`。宿主支持 v1、v2 目录项，不自动覆盖用户已安装的版本。字段以 TypeScript 声明为准。
 
 ## SDK v2
@@ -146,3 +152,19 @@ MusicProject 可选 arrangementDraft、melodyEvidence；旧项目省略即可，
 - MusicProject.piano 可选保存由钢琴插件生成的 score、演奏计划和发声音符。吉他 arrangement 字段保留原语义。
 - 练习 SDK v1 接受 PracticeChart 的秒时间攻击组，用 create、begin、press、tick、next、report 交互。谱面投影和键位由应用提供。桌面导入签名 ZIP，Pages 只加载随应用构建的原创试玩。
 - 桌面桥支持 open-settings、choose-models、models-selected、open-data、quit。文件夹选择使用原生对话框。私有服务令牌只由 WebView2 处理器注入环回请求。
+
+## 整曲指弹实验接口
+
+- `plugins/audio-harmony/phrase_line.py` 的 `voice_frames` 接收 11025 Hz 单声道人声，`phrase_line` 结合原曲伴奏和人声候选，返回以拍为单位的 offset、每拍细分 div 及 step、end、midi、power。相似乐句只校核已有发声格。无可靠周期时保留休止。
+- `plugins/guitar/flow-solo.ts` 的 `flowSolo` 接收校订后的乐句、已对齐的和弦手型、变调夹、速度、终点拍和可选的器乐引子。先排旋律，再加入低音与内声部。重复宣叙段可合并同音。终点拍包括尾音空间。必须通过演奏验证再用 `soundEvents` 投影。钢弦音量补偿由 `articulation.balanceSample` 单音开启。
+- 此实验未接入默认生成。对齐原曲时另存首音裁切量，保留原始分轨、原始项目与实验项目。曲目专用的调性、器乐过门范围与终止式调整只留在私有验收目录。
+
+## 前奏实验接口
+
+- [分解前奏](PICKED_OPENING.md)由音频插件输出秒起点、速度、小节数及带源事件 ID 的十六分音符位置。吉他插件通过 `pickedOpening` 转成项目，导出复用 `soundEvents`。实验目录和原始音频不进入项目。
+
+## 0.2.2 接口
+
+- `GET /api/v1/capabilities` 提供 `appVersion`、`buildSha`、`builtAt` 和运行环境状态。`POST /api/v1/runtime-check` 使用相同的桌面会话认证，接受重查请求后返回 202，调用方从 capabilities 轮询。重复重查共享探测。
+- `ensureBundledPlugin` 更新现有的启用组件，保留禁用、签名覆盖和手动回退固定的版本。缺失或停用的编配组件由用户通过界面显式修复。
+- `GenerationError.recovery` 增加 `melody`，表示当前材料可改用单线练习。单线编配 JSON 记录 `Arrangement.goal` 与生成时的参考谱网格。旧项目仍可缺省。

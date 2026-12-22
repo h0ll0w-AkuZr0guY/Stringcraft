@@ -23,13 +23,19 @@ export function analyzeTimeline(
       bass = Array(12).fill(0),
       a = Math.max(0, t - 0.85),
       b = Math.min(duration, t + 1.1);
+    const foreground: { pc: number; start: number; end: number }[] = [];
     for (const n of notes) {
       const weight =
         Math.max(0, Math.min(b, n.start + n.duration) - Math.max(a, n.start)) *
         n.score *
         n.velocity;
-      x[n.pitch.midi % 12] += weight;
-      if (n.pitch.midi < 55) bass[n.pitch.midi % 12] += weight;
+      const pc = n.pitch.midi % 12;
+      x[pc] += weight;
+      if (n.pitch.midi < 55) bass[pc] += weight;
+      const start = Math.max(t, n.start);
+      const end = Math.min(t + hop, duration, n.start + n.duration);
+      if (weight > 0 && end - start >= 0.035)
+        foreground.push({ pc, start, end });
     }
     const total = x.reduce((a, b) => a + b, 0),
       low = bass.reduce((a, b) => a + b, 0),
@@ -51,8 +57,23 @@ export function analyzeTimeline(
     )
       .flat()
       .sort((a, b) => b.score - a.score);
-    const best = ranked[0],
-      none = total < 0.025 || present < 3;
+    const best = ranked[0];
+    const tones = qualities[best.quality].map(
+      (interval) => (best.root + interval) % 12,
+    );
+    const heardTogether = foreground.some(
+      (n, i) =>
+        tones.includes(n.pc) &&
+        foreground
+          .slice(i + 1)
+          .some(
+            (m) =>
+              n.pc !== m.pc &&
+              tones.includes(m.pc) &&
+              Math.min(n.end, m.end) - Math.max(n.start, m.start) >= 0.035,
+          ),
+    );
+    const none = total < 0.025 || present < 3 || !heardTogether;
     const margin = best.score - ranked[1].score;
     const s: HarmonySegment = {
       id: `h-${segments.length}`,
@@ -76,11 +97,13 @@ export function analyzeTimeline(
   }
   return {
     version: 1,
-    method: "note-seconds-v1",
+    method: "note-seconds-v2",
     duration,
     frameHop: hop,
     segments,
     executions: [],
-    warnings: ["和弦来自固定时间窗的音符候选；本次未使用音频分离。"],
+    warnings: [
+      "和弦需要同时发声的音符证据。独奏旋律与缺少证据的区间保留待核对。",
+    ],
   };
 }

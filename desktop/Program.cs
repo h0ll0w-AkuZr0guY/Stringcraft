@@ -57,6 +57,8 @@ internal sealed class WorkbenchWindow : Form
     private bool exiting;
     private bool exitPending;
     private bool workbenchReady;
+    private bool reloading;
+    private string workbenchAddress = Address;
     private bool importingRuntime;
     private TaskCompletionSource<bool>? saved;
 
@@ -110,8 +112,15 @@ internal sealed class WorkbenchWindow : Form
             {
                 if (IsLocal(e.Request.Uri)) e.Request.Headers.SetHeader("X-Stringcraft-Desktop", desktopKey);
             };
-            await StartServiceAsync();
-            core.Navigate(Address);
+            var build = await StartServiceAsync();
+            workbenchAddress = Address + "?build=" + Uri.EscapeDataString(build);
+            var cacheMarker = Path.Combine(data, "web-cache-build");
+            if (!File.Exists(cacheMarker) || File.ReadAllText(cacheMarker) != build)
+            {
+                await core.Profile.ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.DiskCache);
+                File.WriteAllText(cacheMarker, build);
+            }
+            core.Navigate(workbenchAddress);
         }
         catch (Exception error)
         {
@@ -121,8 +130,13 @@ internal sealed class WorkbenchWindow : Form
         }
     }
 
-    private async Task StartServiceAsync()
+    private async Task<string> StartServiceAsync()
     {
+        string metadata = Path.Combine(AppContext.BaseDirectory, "_internal", "build-info.json");
+        if (!File.Exists(metadata))
+            metadata = Path.Combine(AppContext.BaseDirectory, "build-info.json");
+        using var expected = JsonDocument.Parse(File.ReadAllText(metadata));
+        var identity = expected.RootElement;
         string executable = Path.Combine(AppContext.BaseDirectory, "_internal", "service", "StringcraftService.exe");
         if (!File.Exists(executable))
             executable = Path.Combine(AppContext.BaseDirectory, "service", "StringcraftService.exe");
@@ -153,7 +167,14 @@ internal sealed class WorkbenchWindow : Form
                 var proof = Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(desktopKey)));
                 if (response.StatusCode == HttpStatusCode.OK &&
                     response.Headers.TryGetValues("X-Stringcraft-Desktop-Ready", out var values) &&
-                    values.Any(value => string.Equals(value, proof, StringComparison.OrdinalIgnoreCase))) return;
+                    values.Any(value => string.Equals(value, proof, StringComparison.OrdinalIgnoreCase)))
+                {
+                    using var running = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+                    foreach (var name in new[] { "appVersion", "buildSha", "builtAt" })
+                        if (running.RootElement.GetProperty(name).GetString() != identity.GetProperty(name).GetString())
+                            throw new InvalidOperationException("桌面程序和计算服务版本不一致。请完整解压同一个版本到新目录后打开。");
+                    return identity.GetProperty("builtAt").GetString()!;
+                }
             }
             catch (HttpRequestException) { }
             catch (TaskCanceledException) { }
@@ -222,6 +243,7 @@ internal sealed class WorkbenchWindow : Form
             case "open-plugins": OpenPluginFolder(); break;
             case "import-cuda": _ = ImportCudaAsync(); break;
             case "open-data": OpenPath(data); break;
+            case "reload-workbench": _ = ReloadWorkbenchAsync(); break;
             case "quit": _ = ExitAsync(); break;
             case "print-tab": _ = SaveTabPdfAsync(); break;
             case "saved": saved?.TrySetResult(true); break;
@@ -230,6 +252,28 @@ internal sealed class WorkbenchWindow : Form
     }
 
     private void Send(string command) => view.CoreWebView2?.PostWebMessageAsString(command);
+
+    private async Task ReloadWorkbenchAsync()
+    {
+        if (reloading || exiting || exitPending) return;
+        reloading = true;
+        try
+        {
+            var core = view.CoreWebView2;
+            await core.Profile.ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.DiskCache);
+            workbenchReady = false;
+            core.Navigate(workbenchAddress);
+        }
+        catch
+        {
+            Send("reload-failed");
+            Send("runtime:页面重新加载失败，请退出弦作后再启动。");
+        }
+        finally
+        {
+            reloading = false;
+        }
+    }
 
     private void OpenPluginFolder()
     {

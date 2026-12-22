@@ -23,6 +23,10 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm run build:pages
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+        env:
+          STRINGCRAFT_E2E_PAGES: "1"
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

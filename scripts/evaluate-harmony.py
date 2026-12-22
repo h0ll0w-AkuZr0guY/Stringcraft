@@ -69,6 +69,39 @@ def compare(annotations, prediction, duration):
     )
 
 
+def evaluate_lab(reference, predictions):
+    """Score private, time-aligned Harte label excerpts without shifting predictions."""
+    import math
+
+    items = []
+    last = 0
+    for line in reference.read_text(encoding="utf-8-sig").splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        a, b, label = line.split()
+        start, end = float(a), float(b)
+        if not (last <= start < end and math.isfinite(end)):
+            raise ValueError("Reference intervals must be ordered and disjoint")
+        items.append(dict(time=start, duration=end - start, value=label))
+        last = end
+    if not items:
+        raise ValueError("No reference labels")
+    for file in predictions:
+        raw = json.loads(file.read_text(encoding="utf-8-sig"))
+        prediction = raw.get("harmonyAnalysis") or raw
+        previous = 0
+        for s in prediction["segments"]:
+            if not (previous <= s["start"] < s["end"] and math.isfinite(s["end"])):
+                raise ValueError("Overlapping or invalid prediction")
+            previous = s["end"]
+        # Reference end, not prediction end. Missing or truncated output scores zero.
+        result = compare(items, prediction, last)
+        print(json.dumps(dict(
+            method=prediction.get("method"), sha256=hashlib.sha256(file.read_bytes()).hexdigest(),
+            referenceSha256=hashlib.sha256(reference.read_bytes()).hexdigest(), **result
+        )))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("annotation", type=Path)
@@ -151,4 +184,11 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:2] == ["--lab"]:
+        parser = argparse.ArgumentParser(description=evaluate_lab.__doc__)
+        parser.add_argument("--lab", type=Path, required=True)
+        parser.add_argument("predictions", type=Path, nargs="+")
+        args = parser.parse_args()
+        evaluate_lab(args.lab, args.predictions)
+    else:
+        main()

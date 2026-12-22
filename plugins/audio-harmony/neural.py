@@ -8,7 +8,7 @@ import numpy as np
 SHA256 = "71c2c5db17e8c43b8a9a9da5db36ef2d667158c07a214eba16344c154c00bf54"
 
 
-def analyze(y, rate, duration, device="cpu"):
+def analyze(y, rate, duration, device="cpu", frames=None):
     import librosa
     import torch
     from btc.model import BTC_model
@@ -77,6 +77,8 @@ def analyze(y, rate, duration, device="cpu"):
                 )
                 if start >= end:
                     break
+                if frames is not None:
+                    frames.append((start, end, row.copy()))
                 ranked = np.argsort(row)[::-1]
                 best = int(ranked[0])
                 margin = float(row[best] - row[ranked[1]])

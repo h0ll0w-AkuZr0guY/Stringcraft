@@ -3,25 +3,32 @@ export interface AISettings {
   endpoint: string;
   model: string;
 }
-export async function askAdvice(
+export async function requestJSON(
   settings: AISettings,
-  candidates: { capo: number; score: number }[],
-  summary: { notes: number; difficulty: string },
+  system: string,
+  input: unknown,
   signal?: AbortSignal,
-): Promise<{ capo: number; reason: string }> {
+) {
   const endpoint = new URL(settings.endpoint);
-  if (endpoint.protocol !== "https:" || endpoint.username || endpoint.password)
-    throw new Error("API 地址必须使用 HTTPS");
-  if (!settings.key.trim() || !settings.model.trim())
-    throw new Error("请先填写 API Key 和模型");
+  if (
+    endpoint.search ||
+    endpoint.hash ||
+    endpoint.username ||
+    endpoint.password ||
+    endpoint.protocol !== "https:" ||
+    !settings.key.trim() ||
+    !settings.model.trim()
+  )
+    throw Error("请检查 HTTPS 接口、模型和密钥");
   const response = await fetch(
-    new URL(endpoint.href.replace(/\/$/, "") + "/chat/completions"),
+    endpoint.href.replace(/\/$/, "") + "/chat/completions",
     {
       method: "POST",
       redirect: "error",
       credentials: "omit",
+      referrerPolicy: "no-referrer",
       signal: AbortSignal.any([
-        AbortSignal.timeout(20000),
+        AbortSignal.timeout(45000),
         ...(signal ? [signal] : []),
       ]),
       headers: {
@@ -31,35 +38,36 @@ export async function askAdvice(
       body: JSON.stringify({
         model: settings.model.trim(),
         temperature: 0,
-        max_tokens: 200,
-        enable_thinking: false,
-        response_format: { type: "json_object" },
+        ...(endpoint.hostname === "dashscope.aliyuncs.com"
+          ? { enable_thinking: false }
+          : {}),
         messages: [
-          {
-            role: "system",
-            content:
-              'Choose one provided guitar capo candidate. Return JSON {"capo": integer, "reason": "brief Chinese explanation"}. Preserve the original key. Do not invent notes.',
-          },
-          { role: "user", content: JSON.stringify({ summary, candidates }) },
+          { role: "system", content: system },
+          { role: "user", content: JSON.stringify(input) },
         ],
       }),
     },
   );
-  if (!response.ok)
-    throw new Error(
-      response.status === 401
-        ? "密钥或地域配置不匹配"
-        : response.status === 429
-          ? "API 额度不足或请求过于频繁"
-          : `模型请求失败（${response.status}）`,
-    );
-  const result = await response.json();
-  let data;
-  try {
-    data = JSON.parse(result.choices[0].message.content);
-  } catch {
-    throw new Error("模型返回格式无效，保留本地建议");
-  }
+  if (!response.ok) throw Error(`模型请求失败（${response.status}）`);
+  const text = (await response.json()).choices?.[0]?.message?.content;
+  if (typeof text !== "string" || text.length > 8192)
+    throw Error("模型返回格式无效");
+  return JSON.parse(
+    text.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, "$1"),
+  );
+}
+export async function askAdvice(
+  settings: AISettings,
+  candidates: { capo: number; score: number }[],
+  summary: { notes: number; difficulty: string },
+  signal?: AbortSignal,
+): Promise<{ capo: number; reason: string }> {
+  const data = await requestJSON(
+    settings,
+    'Choose one provided guitar capo candidate. Return JSON {"capo": integer, "reason": "brief Chinese explanation"}. Preserve the original key. Do not invent notes.',
+    { summary, candidates },
+    signal,
+  );
   if (
     !Number.isInteger(data.capo) ||
     !candidates.some((c) => c.capo === data.capo) ||

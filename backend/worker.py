@@ -27,6 +27,7 @@ def run(source: Path, mode: str):
             mode == "track-vocal",
             emit,
             settings.get("backing"),
+            settings.get("grid"),
         )
         emit({"type": "result", "result": result})
         return

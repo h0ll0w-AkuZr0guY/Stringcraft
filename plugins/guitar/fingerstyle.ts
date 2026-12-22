@@ -133,7 +133,20 @@ export function fingerstyle(
         from: legato ? previous!.id : undefined,
         velocity: phrasing
           ? Math.min(0.9, 0.43 + n.velocity * 0.52)
-          : n.velocity * 0.9,
+          : event.extensions?.arranger?.allowOctaveShift
+            ? Math.min(
+                0.88,
+                0.35 +
+                  0.48 * n.velocity +
+                  (Math.abs(
+                    beat -
+                      (score.pickupBeats ?? 0) -
+                      Math.round(beat - (score.pickupBeats ?? 0)),
+                  ) < 0.1
+                    ? 0.05
+                    : 0),
+              )
+            : n.velocity * 0.9,
         role: "melody",
         sourceIds: [n.id],
       });
@@ -148,7 +161,10 @@ export function fingerstyle(
       ? addWrittenVoices(score, actions, options)
       : actions;
   actions.splice(0, actions.length, ...withWritten);
-  const grid = options.profile === "phrasing" ? measureGrid(score) : undefined;
+  const grid =
+    options.profile === "phrasing" || options.phrases?.length
+      ? measureGrid(score)
+      : undefined;
   if (options.goal === "fingerstyle" && !hasWrittenSupportingVoice(score))
     for (const grip of grips) {
       const s = grip.shape.frets.findLastIndex((f) => f >= 0) + 1;
@@ -167,10 +183,14 @@ export function fingerstyle(
                       : bar.numerator === 3
                         ? 3
                         : 2;
-                  return [bar.beat, bar.beat + span].filter(
+                  return (
+                    options.difficulty === "easy"
+                      ? [bar.beat]
+                      : [bar.beat, bar.beat + span]
+                  ).filter(
                     (at) =>
                       at < bar.endBeat - 0.001 &&
-                      at > grip.beat + 0.12 &&
+                      at > grip.beat + 0.55 &&
                       at < grip.endBeat - 0.001,
                   );
                 }),
@@ -183,7 +203,7 @@ export function fingerstyle(
       for (const [index, beat] of targets.entries()) {
         if (
           actions.some(
-            (a) => a.role === "bass" && Math.abs(a.beat - beat) < 0.08,
+            (a) => a.role === "bass" && Math.abs(a.beat - beat) < 0.45,
           )
         )
           continue;
@@ -204,7 +224,7 @@ export function fingerstyle(
           finger: 0,
           rightFinger: "p",
           kind: "pluck",
-          velocity: grid ? (index === 0 ? 0.51 : 0.4) : 0.46,
+          velocity: grid ? (index === 0 ? 0.43 : 0.31) : 0.46,
           role: "bass",
           sourceIds: [],
         };

@@ -15,6 +15,23 @@ const decodedSamples = new WeakMap<
   Map<string, Promise<AudioBuffer>>
 >();
 let manifest: Promise<Sample[]> | undefined;
+const balances = new WeakMap<AudioBuffer, number>();
+
+// Recorded strings vary in level even within the same dynamic layer.
+// Measure the attack and early body once, retaining velocity and some natural variation.
+export function sampleBalance(buffer: AudioBuffer): number {
+  const cached = balances.get(buffer);
+  if (cached !== undefined) return cached;
+  const data = buffer.getChannelData(0);
+  const len = Math.min(data.length, Math.round(buffer.sampleRate * 0.35));
+  let energy = 0;
+  for (let i = 0; i < len; i++) energy += data[i] * data[i];
+  const rms = Math.sqrt(energy / Math.max(1, len));
+  const balance =
+    rms < 0.0001 ? 1 : Math.min(3.2, Math.max(0.24, (0.046 / rms) ** 0.87));
+  balances.set(buffer, balance);
+  return balance;
+}
 const resource = (path: string) =>
   new URL(path, new URL(".", location.href)).href;
 async function bank(): Promise<Sample[]> {
@@ -56,7 +73,15 @@ async function getSample(
           cache.set(sample.local_file, decoded);
         }
         if (cache.size > 128) cache.delete(cache.keys().next().value!);
-        return { buffer: await decoded, midi: sample.midi, gain };
+        const buffer = await decoded;
+        const balanced =
+          tone === "steel" &&
+          (n as GuitarNote).articulation?.balanceSample === true;
+        return {
+          buffer,
+          midi: sample.midi,
+          gain: balanced ? gain * sampleBalance(buffer) : gain,
+        };
       } catch {
         cache.delete(sample.local_file);
         return null;

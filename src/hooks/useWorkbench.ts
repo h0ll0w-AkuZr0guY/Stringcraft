@@ -70,6 +70,7 @@ import {
   localAsset,
   localCapabilities,
   pinAudioAssets,
+  recheckLocalRuntime,
 } from "../../packages/music/local";
 import {
   projectScore,
@@ -211,9 +212,20 @@ export function useWorkbench() {
     analysisChoice.current = true;
     setLocalMode(value);
   };
-  const [local, setLocal] = useState(false),
+  const [localConnection, setLocalConnection] = useState<
+    "browser" | "connecting" | "connected" | "unavailable" | "outdated"
+  >(() => (nativeHost() ? "connecting" : "browser"));
+  const [runtimeCheck, setRuntimeCheck] = useState(0);
+  const [local, setLocal] = useState(() => !!nativeHost()),
     [localReady, setLocalReady] = useState(false),
-    [localMode, setLocalMode] = useState("browser");
+    [localMode, setLocalMode] = useState(() =>
+      nativeHost() ? "accompaniment" : "browser",
+    );
+  const lastAnalysis = useRef<{
+    file: File;
+    range?: { offset?: number; seconds?: number; soloPiano?: boolean };
+  }>(undefined);
+  const [analysisFailure, setAnalysisFailure] = useState("");
   const abortRef = useRef<AbortController | null>(null),
     referenceLoad = useRef<AbortController | null>(null),
     audioRef = useRef<AudioContext | null>(null),
@@ -416,20 +428,39 @@ export function useWorkbench() {
   );
   useEffect(() => {
     if (pagesEdition) return;
+    const host = nativeHost();
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
+    let attempts = 0;
     const refresh = async () => {
       const c = await localCapabilities();
       if (!active) return;
-      setLocal(!!c?.local);
+      if (!c && host) {
+        if (++attempts < 5) {
+          timer = setTimeout(refresh, 650);
+          return;
+        }
+        setLocalConnection("unavailable");
+        setLocalReady(false);
+        setEngineState(null);
+        return;
+      }
+      if (c && host && c.buildSha !== __BUILD_SHA__) {
+        setLocalConnection("outdated");
+        setLocalReady(false);
+        setEngineState(null);
+        return;
+      }
+      attempts = 0;
+      setLocalConnection(c ? "connected" : "browser");
+      setLocal(!!c?.local || !!host);
       setEngineState(c?.engine ?? null);
       setLocalReady(!!c?.engine?.ready);
       if (!analysisChoice.current)
-        setLocalMode(c?.engine?.ready ? "accompaniment" : "browser");
+        setLocalMode(host || c?.engine?.ready ? "accompaniment" : "browser");
       if (c?.engine?.status === "checking") timer = setTimeout(refresh, 2000);
     };
     void refresh();
-    const host = nativeHost();
     const runtimeChanged = (event: Event) => {
       if ((event as MessageEvent).data === "runtime-changed") {
         clearTimeout(timer);
@@ -442,7 +473,22 @@ export function useWorkbench() {
       clearTimeout(timer);
       host?.removeEventListener("message", runtimeChanged);
     };
-  }, []);
+  }, [runtimeCheck]);
+  async function retryRuntime() {
+    if (busy) return;
+    if (localConnection !== "connected") {
+      setLocalConnection("connecting");
+      setRuntimeCheck((previous) => previous + 1);
+      return;
+    }
+    try {
+      setEngineState(await recheckLocalRuntime());
+      setLocalReady(false);
+      setRuntimeCheck((previous) => previous + 1);
+    } catch (error) {
+      notify(errorMessage(error));
+    }
+  }
   const neutralStop = useRef<(() => void) | null>(null);
   function updateEditorProject(next: MusicProject) {
     next = { ...next, updatedAt: new Date().toISOString() };
@@ -480,6 +526,7 @@ export function useWorkbench() {
     f: File,
     range?: { offset?: number; seconds?: number; soloPiano?: boolean },
   ) {
+    setAnalysisFailure("");
     if (/\.(mid|midi|xml|musicxml)$/i.test(f.name)) {
       abortRef.current?.abort();
       abortRef.current = null;
@@ -487,6 +534,7 @@ export function useWorkbench() {
       await selectFile(f, true);
       return;
     }
+    lastAnalysis.current = { file: f, range };
     abortRef.current?.abort();
     stop();
     const control = new AbortController();
@@ -496,17 +544,18 @@ export function useWorkbench() {
     setMessage("");
     let id = "";
     try {
-      if ((await workbenchComponentProblems()).length)
-        throw new Error(
-          "工作台组件需要更新或启用，请点击“修复工作台组件”，再重新分析。原项目已保留。",
-        );
       const native =
         !pagesEdition && !range?.soloPiano && localMode === "accompaniment";
-      if (native && !engineState?.ready)
+      if (native && (!localReady || !engineState?.ready))
         throw new Error(
           engineState?.message ??
-            "本地模型尚未就绪，请等待检查完成或明确选择基础识别。",
+            "本地分轨暂未就绪。请重新检查本地环境，或选择基础识别后重试。",
         );
+      setBusy("正在校验识别组件");
+      if ((await workbenchComponentProblems(native, true)).length)
+        throw new Error("工作台组件需要启用，请修复后重试。");
+      control.signal.throwIfAborted();
+      setBusy("正在解码音频");
       const data = native
         ? await (async () => {
             const { buffer, sha256 } = await readAudioFile(
@@ -532,13 +581,7 @@ export function useWorkbench() {
         );
       if (data.duration <= 0) throw new Error("分析起点超出录音范围");
       control.signal.throwIfAborted();
-      let engine = await installed("basic-pitch-stream");
-      if (!engine) {
-        await install(
-          (await catalog()).find((p) => p.id === "basic-pitch-stream")!,
-        );
-        engine = await installed("basic-pitch-stream");
-      }
+      const engine = native ? undefined : await installed("basic-pitch-stream");
       control.signal.throwIfAborted();
       const p: MusicProject = {
         schemaVersion: 2,
@@ -555,7 +598,7 @@ export function useWorkbench() {
         melody: [],
         arrangement: null,
         pluginVersions: native
-          ? { "local-separation": "0.4.0" }
+          ? { "local-separation": "0.5.1" }
           : { "basic-pitch-stream": engine!.manifest.version },
         sourceAudioSha256: data.sourceSha256,
         audioReference: {
@@ -568,7 +611,7 @@ export function useWorkbench() {
           jobId: crypto.randomUUID(),
           status: "running",
           processedSeconds: 0,
-          pluginVersion: native ? "0.4.0" : engine!.manifest.version,
+          pluginVersion: native ? "0.5.1" : engine!.manifest.version,
           pluginSha256: native
             ? (engineState?.pluginSha256 ?? "")
             : engine!.manifest.sha256,
@@ -636,6 +679,7 @@ export function useWorkbench() {
         const next = {
           ...current,
           duration: result.duration,
+          bpm: result.pulse?.bpm ?? current.bpm,
           notes: result.notes,
           melody,
           harmonyAnalysis: result.harmonyAnalysis,
@@ -644,25 +688,33 @@ export function useWorkbench() {
           localAnalysis: result.run,
           pluginVersions: {
             ...current.pluginVersions,
-            "local-separation": "0.4.0",
+            "local-separation": "0.5.1",
           },
           transcription: {
             ...current.transcription!,
             status: "complete" as const,
             processedSeconds: result.duration,
-            pluginVersion: "0.4.0",
+            pluginVersion: "0.5.1",
             modelSha256: result.executions?.find(
               (e) => e.name === "Basic Pitch",
             )?.weightsSha256,
           },
         };
         next.score = projectScore({ ...next, score: undefined });
+        if (result.pulse) {
+          const pickup = (result.pulse.downbeat * next.bpm) / 60;
+          if (
+            pickup > 0.02 &&
+            pickup < Math.min(3.98, next.score.durationBeats)
+          )
+            next.score.pickupBeats = pickup;
+        }
         if (next.harmonyAnalysis)
           next.score = projectHarmony(next.harmonyAnalysis, next.score);
         validateProject(next);
         updateEditorProject(next);
         notify(
-          `本地增强完成：${next.notes.length} 个原始音符、${next.harmonyAnalysis?.segments.filter((s) => s.root !== null).length ?? 0} 段和弦候选。${result.run?.cacheHit ? "已复用缓存。" : ""}请试听并核对待确认段落。`,
+          `本地增强完成：${result.pulse ? "估计 " + next.bpm.toFixed(1) + " BPM，" : "速度待确认，"}${next.notes.length} 个原始音符、${next.harmonyAnalysis?.segments.filter((s) => s.root !== null).length ?? 0} 段和弦候选。${result.run?.cacheHit ? "已复用缓存。" : ""}请试听并核对待确认段落。`,
         );
         return;
       }
@@ -686,6 +738,14 @@ export function useWorkbench() {
       });
       if (!control.signal.aborted && projectRef.current.id === id) {
         const current = projectRef.current;
+        setBusy("正在检查节拍与和弦");
+        const timingAnalysis = await invoke<TimingAnalysis>(
+          "rhythm-analysis",
+          "analyzeTiming",
+          [data.samples.subarray(0, 60 * 22050), 22050, current.bpm],
+          control.signal,
+        ).catch(() => undefined);
+        control.signal.throwIfAborted();
         const harmonyAnalysis = await invoke<HarmonyAnalysis>(
           "harmony-analysis",
           "analyzeTimeline",
@@ -693,11 +753,17 @@ export function useWorkbench() {
           control.signal,
         );
         if (projectRef.current.id === id)
-          updateEditorProject({ ...projectRef.current, harmonyAnalysis });
+          updateEditorProject({
+            ...projectRef.current,
+            harmonyAnalysis,
+            timingAnalysis,
+          });
       }
       if (projectRef.current.id === id)
         notify(
-          `转录完成：${projectRef.current.notes.length} 个候选音符，可直接试听、编辑和导出。`,
+          projectRef.current.notes.length
+            ? `转录完成：${projectRef.current.notes.length} 个候选音符，可直接试听、编辑和导出。`
+            : "转录完成，未识别到可用音符。请换一段更清晰的录音再试。",
         );
     } catch (error) {
       if (id && projectRef.current.id === id) {
@@ -711,12 +777,18 @@ export function useWorkbench() {
           },
         });
       }
-      if (abortRef.current === control)
+      if (abortRef.current === control) {
+        setAnalysisFailure(
+          control.signal.aborted
+            ? "已停止识别，可重试此录音。"
+            : errorMessage(error),
+        );
         notify(
           control.signal.aborted
             ? "已停止，已完成片段和校订已保留。"
             : errorMessage(error),
         );
+      }
     } finally {
       if (abortRef.current === control) {
         abortRef.current = null;
@@ -1062,7 +1134,7 @@ export function useWorkbench() {
       notify(errorMessage(error));
     }
   }
-  async function generate() {
+  async function generate(target: ArrangementGoal = goal, polish = false) {
     if (generationLock.current || abortRef.current || busy) return;
     generationLock.current = true;
     stop();
@@ -1088,10 +1160,40 @@ export function useWorkbench() {
     let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
       const vocal = current.tracks?.find((t) => t.role === "vocal");
+      if (polish) {
+        if (
+          !vocal?.asset ||
+          !current.tracks?.some((t) => t.role === "instrumental" && t.asset)
+        )
+          throw new GenerationError(
+            "AI 润色需要人声和伴奏，请先用本地伴奏增强分析整曲。",
+          );
+        if (
+          difficulty !== "normal" ||
+          transpose !== 0 ||
+          current.duration > 600 ||
+          current.duration < 3 ||
+          current.bpm < 40 ||
+          current.bpm > 240
+        )
+          throw new GenerationError(
+            "请使用日常指弹、移调 0、40 至 240 BPM，曲长 3 秒至 10 分钟。",
+          );
+        if (
+          current.arrangement?.notes.some((n) => n.locked) ||
+          current.notes.some((n) => n.locked) ||
+          current.tracks.some((t) => t.notes.some((n) => n.locked))
+        )
+          throw new GenerationError("当前项目有锁定音符，已保留原谱。");
+      }
       if (
-        goal === "fingerstyle" &&
+        target === "fingerstyle" &&
         vocal?.asset &&
         (!vocal.analysisRevision ||
+          (polish &&
+            (!vocal.soloLine ||
+              vocal.soloLine.bpm !== current.bpm ||
+              vocal.soloLine.pickup !== (current.score?.pickupBeats ?? 0))) ||
           (profile === "phrasing" && !vocal.phraseEvidence))
       ) {
         update({
@@ -1099,7 +1201,7 @@ export function useWorkbench() {
           message: "正在独立转录人声，不重复分离。",
         });
         setBusy("正在分析独立人声轨");
-        const revised = await analyzeVocalTrack(control.signal);
+        const revised = await analyzeVocalTrack(control.signal, polish);
         current = revised;
       }
       timeout = setTimeout(() => control.abort("timeout"), 120000);
@@ -1114,10 +1216,11 @@ export function useWorkbench() {
           capo,
           transpose,
           bpm: current.bpm,
-          goal,
+          goal: target,
           pattern,
           autoCapo,
-          useAI,
+          useAI: useAI && !polish,
+          polish,
           profile,
         },
         ai,
@@ -1143,10 +1246,12 @@ export function useWorkbench() {
         status: "success",
         endedAt: Date.now(),
         count: result.project.arrangement!.notes.length,
-        message: `编配完成：${result.project.arrangement!.notes.length} 个发声事件，可直接试听。`,
+        message:
+          (polish ? result.advice + " " : "") +
+          `编配完成：${result.project.arrangement!.notes.length} 个发声事件，可直接试听。`,
       });
       notify(
-        `编配完成：${goal === "accompaniment" ? "和弦伴奏" : goal === "fingerstyle" ? "独奏指弹" : "单线练习"}，${result.project.arrangement!.notes.length} 个发声事件。请逐小节核对并试弹。`,
+        `编配完成：${target === "accompaniment" ? "和弦伴奏" : target === "fingerstyle" ? "独奏指弹" : "单线练习"}，${result.project.arrangement!.notes.length} 个发声事件。请逐小节核对并试弹。`,
       );
     } catch (error) {
       if (projectRef.current.id !== current.id) return;
@@ -1632,7 +1737,7 @@ export function useWorkbench() {
     }
     await play(false, undefined, voice, undefined, true);
   }
-  async function analyzeVocalTrack(signal?: AbortSignal) {
+  async function analyzeVocalTrack(signal?: AbortSignal, polish = false) {
     const initial = projectRef.current,
       vocal = initial.tracks?.find((t) => t.role === "vocal"),
       backing = initial.tracks?.find((t) => t.role === "instrumental");
@@ -1653,6 +1758,9 @@ export function useWorkbench() {
           setProgress(j.progress);
         },
         backing?.asset?.id,
+        polish
+          ? { bpm: initial.bpm, pickup: initial.score?.pickupBeats ?? 0 }
+          : undefined,
       );
       (signal ?? control!.signal).throwIfAborted();
       if (projectRef.current !== initial)
@@ -1666,6 +1774,7 @@ export function useWorkbench() {
                 notes: t.analysisRevision ? t.notes : result.notes,
                 melodyEvidence: result.melodyEvidence,
                 phraseEvidence: result.phraseEvidence,
+                soloLine: result.soloLine,
                 analysisRevision: result.run?.cacheKey,
               }
             : t,
@@ -2088,6 +2197,16 @@ export function useWorkbench() {
     advice,
     setAdvice,
     engineState,
+    localConnection,
+    retryRuntime,
+    analysisFailure,
+    retryAnalysis: () => {
+      if (!busy && lastAnalysis.current)
+        return analyzeWhole(
+          lastAnalysis.current.file,
+          lastAnalysis.current.range,
+        );
+    },
     local,
     setLocal,
     localReady,

@@ -9,6 +9,7 @@ import {
   type ArrangementPlanningOptions,
   type ScoreEvent,
 } from "../../packages/contracts";
+import { spaceLead } from "./lead-spacing";
 import { measureGrid } from "../../packages/music/structure";
 import { assessMusic } from "../music-constraints";
 import { chordKinds, organizeHarmony } from "./harmony";
@@ -89,7 +90,7 @@ function melodyScore(context: ArrangementPlanningContext) {
   const regions: { start: number; end: number }[] = [];
   for (const n of [...evidence].sort((a, b) => a.start - b.start)) {
     const previous = regions.at(-1);
-    if (previous && n.start - previous.end < 0.5)
+    if (previous && n.start - previous.end < 0.115)
       previous.end = Math.max(previous.end, n.start + n.duration);
     else regions.push({ start: n.start, end: n.start + n.duration });
   }
@@ -112,12 +113,30 @@ function melodyScore(context: ArrangementPlanningContext) {
           beatToSeconds(score, e.beat) < r.end,
       ),
   );
+  // A high-confidence F0 island can cover only the stable vowel of a
+  // longer attack. Keep the matching detector's release, clipped below by
+  // the next onset. Do not restore an unrelated octave or cross a rest.
+  const candidates = context.melodyCandidates ?? [];
   for (const n of evidence) {
+    const support = candidates.find(
+      (c) =>
+        c.pitch.midi === n.pitch.midi &&
+        c.score >= 0.42 &&
+        c.start <= n.start + 0.06 &&
+        c.start + c.duration > n.start &&
+        Math.abs(c.start - n.start) < 0.16,
+    );
+    const release = Math.max(
+      n.start + n.duration,
+      support
+        ? Math.min(
+            n.start + n.duration + 0.45,
+            support.start + support.duration,
+          )
+        : 0,
+    );
     const beat = Math.max(0, secondsToBeat(score, n.start)),
-      end = Math.min(
-        score.durationBeats,
-        secondsToBeat(score, n.start + n.duration),
-      );
+      end = Math.min(score.durationBeats, secondsToBeat(score, release));
     if (
       end <= beat ||
       protectedEvents.some(
@@ -281,6 +300,18 @@ export function planArrangement(
         keep.add(inPhrase.at(-1)!.id);
       }
     }
+    if (options.goal === "fingerstyle") {
+      const passing = assessment.findings
+        .filter((f) => f.ruleId === "non-chord-tones")
+        .flatMap((f) => f.sourceIds);
+      spaceLead(
+        score,
+        melody,
+        keep,
+        options.difficulty,
+        new Set(options.difficulty === "easy" ? [] : passing),
+      );
+    }
     // Keep complete tie chains. A tie is sustain, never a disposable ornament.
     for (let changed = true; changed; ) {
       changed = false;
@@ -295,11 +326,54 @@ export function planArrangement(
     if (removed.length)
       decisions.push({
         sourceIds: removed.map((e) => e.id),
-        reason: "省去短弱拍候选，保留长音、重音及乐句首尾；原始候选未删除。",
+        reason:
+          "按难度和起音间隔简化，优先保留长音、重音及句尾。原始候选未删除。",
       });
     score.events = score.events.filter(
       (e) => eventRole(e) !== "melody" || e.midi === null || keep.has(e.id),
     );
+  }
+  // Engrave only near-grid inferred attacks in the draft. Keep pickups,
+  // syncopation, manual rests, slurs and the underlying detector clock intact.
+  if (
+    options.goal === "fingerstyle" &&
+    context.sourceKind === "audio" &&
+    score.pickupBeats !== undefined &&
+    score.events.every(
+      (e) =>
+        e.origin === "detected" &&
+        e.midi !== null &&
+        e.roleOrigin !== "manual" &&
+        e.roleOrigin !== "imported" &&
+        !e.tieFrom &&
+        !e.slurFrom,
+    )
+  ) {
+    const line = score.events
+      .filter((e) => eventRole(e) === "melody")
+      .sort((a, b) => a.beat - b.beat);
+    const origin = score.pickupBeats;
+    for (const [i, n] of line.entries()) {
+      const target = origin + Math.round((n.beat - origin) * 4) / 4;
+      const end = n.beat + n.durationBeats;
+      const previous = line[i - 1],
+        next = line[i + 1];
+      if (
+        Math.abs(target - n.beat) > 0.078 ||
+        target < 0 ||
+        target + 0.06 >= end ||
+        (previous && target <= previous.beat + 0.09) ||
+        (next && next.beat <= target + 0.09)
+      )
+        continue;
+      if (previous)
+        previous.durationBeats = Math.min(
+          previous.durationBeats,
+          target - previous.beat,
+        );
+      n.beat = target;
+      n.durationBeats = end - target;
+    }
   }
   const ids = new Set(score.events.map((e) => e.id));
   score.events = score.events.map((e) => {
@@ -349,6 +423,8 @@ export function planArrangement(
         b.origin === "manual" ||
         b.origin === "imported" ||
         a.roleOrigin === "manual" ||
+        a.roleOrigin === "imported" ||
+        b.roleOrigin === "imported" ||
         b.roleOrigin === "manual"
       )
         continue;
@@ -361,10 +437,29 @@ export function planArrangement(
       const gapSeconds =
         beatToSeconds(score, b.beat) -
         beatToSeconds(score, a.beat + a.durationBeats);
+      // Leave a short release before a repeated syllable; let stepwise
+      // motion ring without playing over a breath or a notated rest.
+      if (
+        options.goal === "fingerstyle" &&
+        !rest &&
+        gapSeconds > 0 &&
+        gapSeconds <= (a.midi === b.midi ? 0.58 : 0.235) &&
+        !a.tieFrom &&
+        !b.tieFrom &&
+        a.durationBeats < 1 &&
+        b.beat - a.beat <= 1.25
+      ) {
+        const release = a.midi === b.midi ? 0.055 : 0.02;
+        const held =
+          secondsToBeat(score, beatToSeconds(score, b.beat) - release) - a.beat;
+        a.durationBeats = Math.max(a.durationBeats, held);
+      }
       if (
         !rest &&
         gap >= 0 &&
-        gap <= 0.18 &&
+        gap <= 0.24 &&
+        gapSeconds <= 0.135 &&
+        a.midi !== b.midi &&
         (!phrasing || (gapSeconds <= 0.065 && a.midi !== b.midi))
       )
         a.durationBeats = b.beat - a.beat;
@@ -374,7 +469,7 @@ export function planArrangement(
         (!phrasing ||
           (gapSeconds >= -0.025 &&
             gapSeconds <= 0.065 &&
-            b.extensions?.arranger?.anchor !== true)) &&
+            b.extensions?.arranger?.allowOctaveShift === true)) &&
         Math.abs(a.midi! - b.midi!) <= 2 &&
         a.midi !== b.midi &&
         b.durationBeats <= 0.5 &&

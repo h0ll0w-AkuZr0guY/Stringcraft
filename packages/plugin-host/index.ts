@@ -1,4 +1,4 @@
-import { get, set, setMany } from "idb-keyval";
+import { get, set, setMany, update } from "idb-keyval";
 import {
   SDK_VERSION,
   type InstrumentPluginV2,
@@ -10,6 +10,7 @@ type Installed = {
   manifest: PluginManifest;
   code: string;
   enabled: boolean;
+  pinned?: boolean;
   previous?: Omit<Installed, "previous">;
 };
 const signedIndex = "plugins:signed-installations";
@@ -73,6 +74,7 @@ export async function installSignedBrowserPackage(bytes: ArrayBuffer) {
 export async function install(
   manifest: PluginManifest,
   trail = new Set<string>(),
+  automatic = false,
 ): Promise<void> {
   if (
     ![1, SDK_VERSION].includes(manifest.sdk) ||
@@ -94,7 +96,9 @@ export async function install(
     const entry = (await catalog()).find((m) => m.id === dep);
     if (!entry) throw new Error("插件依赖不存在");
     const old = await installed(dep);
-    if (!old || !old.enabled) await install(entry, new Set(trail));
+    if (automatic && old && !old.enabled)
+      throw new Error(`插件依赖 ${dep} 未启用`);
+    if (!old || !old.enabled) await install(entry, new Set(trail), automatic);
   }
   const url = new URL(manifest.entry, base());
   if (
@@ -113,16 +117,33 @@ export async function install(
     .map((n) => n.toString(16).padStart(2, "0"))
     .join("");
   if (digest !== manifest.sha256) throw new Error("插件完整性校验失败");
-  const old = await installed(manifest.id);
-  await set(`plugin:${manifest.id}`, {
-    manifest,
-    code: new TextDecoder().decode(bytes),
-    enabled: true,
-    previous: old
-      ? { manifest: old.manifest, code: old.code, enabled: old.enabled }
-      : undefined,
-  } satisfies Installed);
-  live.delete(manifest.id);
+  const signed =
+    automatic && (await get<string[]>(signedIndex))?.includes(manifest.id);
+  let replaced = false;
+  await update<Installed | undefined>(`plugin:${manifest.id}`, (old) => {
+    if (automatic && (signed || (old && (!old.enabled || old.pinned))))
+      return old;
+    if (automatic && old?.code && old.manifest.sha256 === manifest.sha256)
+      return old;
+    replaced = true;
+    return {
+      manifest,
+      code: new TextDecoder().decode(bytes),
+      enabled: true,
+      previous: old?.code
+        ? { manifest: old.manifest, code: old.code, enabled: old.enabled }
+        : undefined,
+    };
+  });
+  if (replaced) live.delete(manifest.id);
+}
+
+/** Refresh bundled components without overriding an explicit plugin choice. */
+export async function ensureBundledPlugin(manifest: PluginManifest) {
+  const current = await installed(manifest.id);
+  if (current && (!current.enabled || current.pinned)) return;
+  if (current?.code && current.manifest.sha256 === manifest.sha256) return;
+  await install(manifest, new Set(), true);
 }
 export async function enable(id: string, on: boolean) {
   const p = await installed(id);
@@ -154,6 +175,7 @@ export async function rollback(id: string) {
   if (!p?.previous?.code) throw new Error("没有可恢复版本");
   await set(`plugin:${id}`, {
     ...p.previous,
+    pinned: true,
     previous: { manifest: p.manifest, code: p.code, enabled: p.enabled },
   });
   live.delete(id);
@@ -222,8 +244,9 @@ export async function bootstrap() {
     "rhythm-analysis",
     "arrangement-planner",
   ]) {
-    const p = await installed(id);
-    if (!p) await install(list.find((m) => m.id === id)!);
+    const manifest = list.find((m) => m.id === id);
+    if (!manifest) throw new Error("工作台组件目录不完整，请重新加载。");
+    await ensureBundledPlugin(manifest);
   }
   return list;
 }
@@ -240,6 +263,7 @@ export async function invoke<T>(
     | "analyzeTiming"
     | "analyzeHarmony"
     | "analyzeTimeline"
+    | "finishSolo"
     | "recommendCapos",
   args: unknown[],
   signal?: AbortSignal,

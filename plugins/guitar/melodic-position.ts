@@ -110,7 +110,11 @@ export function melodicPositions(
         end: secondsToBeat(score, n.start + n.duration),
       }));
     let states: State[] = (canShift ? [-12, 0, 12] : [0]).map((octave) => ({
-      cost: Math.abs(octave) * 0.14,
+      cost:
+        Math.abs(octave) * 0.14 +
+        (previousNote
+          ? Math.abs(octave - result.get(previousNote.id)!.octave) * 0.22
+          : 0),
       last: previousNote ? result.get(previousNote.id)! : null,
       beat: previousNote
         ? secondsToBeat(score, previousNote.start)
@@ -126,84 +130,98 @@ export function melodicPositions(
       const written = writtenPosition(event, options),
         grip = grips.find((g) => g.beat <= beat && g.endBeat > beat);
       const next: State[] = [];
-      for (const state of states) {
-        const pitch = note.pitch.midi + options.transpose + state.octave;
-        const candidates = tuning
-          .map((open, i) => ({
-            string: i + 1,
-            fret: pitch - options.capo - open,
-            octave: state.octave,
-          }))
-          .filter(
-            (p) =>
-              p.fret >= 0 &&
-              p.fret <= limit.fret &&
-              (!written ||
-                (p.string === written.string && p.fret === written.fret)),
-          );
-        for (const position of candidates) {
-          const held = state.held.filter((a) => a.end > beat + 0.000001);
-          if (
-            held.some((a) => a.string === position.string) ||
-            !assignFingers([...held, position])
-          )
-            continue;
-          const frets = [...held, position]
-            .filter((p) => p.fret > 0)
-            .map((p) => p.fret);
-          if (
-            frets.length &&
-            Math.max(...frets) - Math.min(...frets) > limit.span
-          )
-            continue;
-          const gap = Math.max(0.25, beat - state.beat);
-          if (
-            state.last &&
-            state.last.fret > 0 &&
-            position.fret > 0 &&
-            Math.abs(state.last.fret - position.fret) >
-              limit.shiftPerBeat * gap + 1
-          )
-            continue;
-          let bassPenalty = 0;
-          if (grip) {
-            const bassString =
-              grip.shape.frets.findLastIndex((f) => f >= 0) + 1;
-            const bass = {
-              string: bassString,
-              fret: grip.shape.frets[bassString - 1],
-            };
-            const soundingBass =
-              tuning[bassString - 1] + options.capo + bass.fret;
-            if (
-              position.string === bassString ||
-              !assignFingers([...held, position, bass])
+      // Exhaust the phrase octave before repairing an out-of-register
+      // detection. Never transpose written or hand-corrected passages.
+      for (const rescue of canShift ? [false, true] : [false]) {
+        if (next.length) break;
+        const pool = rescue
+          ? states.flatMap((s) =>
+              [-24, -12, 0, 12, 24].map((octave) => ({
+                ...s,
+                octave,
+                cost: s.cost + 12 + Math.abs(octave - s.octave),
+              })),
             )
-              bassPenalty = 2.5;
-            if (soundingBass >= pitch - 3) bassPenalty += 2;
+          : states;
+        for (const state of pool) {
+          const pitch = note.pitch.midi + options.transpose + state.octave;
+          const candidates = tuning
+            .map((open, i) => ({
+              string: i + 1,
+              fret: pitch - options.capo - open,
+              octave: state.octave,
+            }))
+            .filter(
+              (p) =>
+                p.fret >= 0 &&
+                p.fret <= limit.fret &&
+                (!written ||
+                  (p.string === written.string && p.fret === written.fret)),
+            );
+          for (const position of candidates) {
+            const held = state.held.filter((a) => a.end > beat + 0.000001);
+            if (
+              held.some((a) => a.string === position.string) ||
+              !assignFingers([...held, position])
+            )
+              continue;
+            const frets = [...held, position]
+              .filter((p) => p.fret > 0)
+              .map((p) => p.fret);
+            if (
+              frets.length &&
+              Math.max(...frets) - Math.min(...frets) > limit.span
+            )
+              continue;
+            const gap = Math.max(0.25, beat - state.beat);
+            if (
+              state.last &&
+              state.last.fret > 0 &&
+              position.fret > 0 &&
+              Math.abs(state.last.fret - position.fret) >
+                limit.shiftPerBeat * gap + 1
+            )
+              continue;
+            let bassPenalty = 0;
+            if (grip) {
+              const bassString =
+                grip.shape.frets.findLastIndex((f) => f >= 0) + 1;
+              const bass = {
+                string: bassString,
+                fret: grip.shape.frets[bassString - 1],
+              };
+              const soundingBass =
+                tuning[bassString - 1] + options.capo + bass.fret;
+              if (
+                position.string === bassString ||
+                !assignFingers([...held, position, bass])
+              )
+                bassPenalty = 2.5;
+              if (soundingBass >= pitch - 3) bassPenalty += 2;
+            }
+            const move = state.last
+              ? Math.abs(position.fret - state.last.fret) * 0.35 +
+                (position.string !== state.last.string ? 0.12 : 0)
+              : position.fret * 0.1;
+            const register = canShift
+              ? Math.max(0, 60 - pitch) * 0.12 + Math.max(0, pitch - 79) * 0.12
+              : 0;
+            const cost =
+              state.cost +
+              move +
+              position.fret * 0.045 +
+              bassPenalty +
+              register -
+              (position.fret === 0 ? 0.18 : 0);
+            next.push({
+              cost,
+              last: position,
+              beat,
+              held: [...held, { ...position, end }],
+              node: { id: note.id, position, previous: state.node },
+              octave: state.octave,
+            });
           }
-          const move = state.last
-            ? Math.abs(position.fret - state.last.fret) * 0.35 +
-              (position.string !== state.last.string ? 0.12 : 0)
-            : position.fret * 0.1;
-          const register = canShift
-            ? Math.max(0, 60 - pitch) * 0.12 + Math.max(0, pitch - 79) * 0.12
-            : 0;
-          const cost =
-            state.cost +
-            move +
-            position.fret * 0.045 +
-            bassPenalty +
-            register -
-            (position.fret === 0 ? 0.18 : 0);
-          next.push({
-            cost,
-            last: position,
-            beat,
-            held: [...held, { ...position, end }],
-            node: { id: note.id, position, previous: state.node },
-            octave: state.octave,
-          });
         }
       }
       if (!next.length)

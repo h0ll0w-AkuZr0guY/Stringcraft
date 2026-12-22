@@ -61,16 +61,22 @@ PROCESSES: dict[str, asyncio.subprocess.Process] = {}
 TASKS: set[asyncio.Task] = set()
 ENGINE = {"status": "checking", "ready": False}
 SWITCHING_RUNTIME = False
-PIPELINE_VERSION = "audio-harmony-0.4.0-tracks"
+PIPELINE_VERSION = "audio-harmony-0.5.1-solo"
 ASSETS = AudioAssets(USER_ROOT / "assets")
 
 
 def engine_probe():
-    if not plugin_python().is_file() or not ffmpeg():
+    if not plugin_python().is_file():
         return {
             "status": "missing",
             "ready": False,
             "message": "完整本地模型环境未安装",
+        }
+    if not ffmpeg():
+        return {
+            "status": "error",
+            "ready": False,
+            "message": "本地环境缺少 FFmpeg，请检查运行环境后重试。",
         }
     env = model_environment()
     env.update(
@@ -106,6 +112,10 @@ def engine_probe():
             digest.update(path.relative_to(ROOT).as_posix().encode())
             digest.update(path.read_bytes())
         data["pluginSha256"] = digest.hexdigest()
+        try:
+            (USER_ROOT / "model-probe.log").unlink(missing_ok=True)
+        except OSError:
+            pass
         return {**data, "status": "ready", "message": "本地模型与执行设备已检查"}
     except Exception as error:
         try:
@@ -124,9 +134,9 @@ def build_info() -> dict:
         value = json.loads(
             (ROOT / "dist" / "build-info.json").read_text(encoding="utf-8")
         )
-        return {key: value[key] for key in ("appVersion", "buildSha")}
+        return {key: value[key] for key in ("appVersion", "buildSha", "builtAt")}
     except (OSError, ValueError, KeyError):
-        return {"appVersion": "development", "buildSha": "local"}
+        return {"appVersion": "development", "buildSha": "local", "builtAt": ""}
 
 
 def plugin_python() -> Path:
@@ -219,11 +229,7 @@ async def lifespan(app):
             except (ValueError, KeyError, OSError):
                 pass
 
-    async def probe():
-        global ENGINE
-        ENGINE = await asyncio.to_thread(engine_probe)
-
-    probe_task = asyncio.create_task(probe())
+    probe_task = asyncio.create_task(refresh_engine())
     yield
     probe_task.cancel()
     await asyncio.gather(
@@ -236,6 +242,11 @@ async def lifespan(app):
 app = FastAPI(title="Stringcraft local compute", version="1.0.0", lifespan=lifespan)
 
 
+async def refresh_engine():
+    global ENGINE
+    ENGINE = await asyncio.to_thread(engine_probe)
+
+
 @app.middleware("http")
 async def guard(request: Request, call_next):
     if request.url.hostname not in ("localhost", "127.0.0.1", "testserver"):
@@ -243,7 +254,8 @@ async def guard(request: Request, call_next):
     if DESKTOP_KEY and not secrets.compare_digest(
         request.headers.get("x-stringcraft-desktop", ""), DESKTOP_KEY
     ):
-        return JSONResponse({"detail": "Desktop window required"}, status_code=403)
+        return JSONResponse({"detail": "Desktop window required"}, status_code=403,
+                            headers={"Cache-Control": "no-store"})
     origin = request.headers.get("origin")
     if origin and origin != f"{request.url.scheme}://{request.headers.get('host')}":
         return JSONResponse({"detail": "Same-origin request required"}, status_code=403)
@@ -258,7 +270,10 @@ async def guard(request: Request, call_next):
     if SWITCHING_RUNTIME and request.method == "POST" and request.url.path.startswith("/api/v1/jobs"):
         return JSONResponse({"detail": "正在切换音乐运行环境，请稍后重试。"}, status_code=409)
     response = await call_next(request)
-    if request.url.path.startswith("/api/"):
+    path = request.url.path
+    if (path.startswith("/api/") or path in ("/", "/index.html", "/build-info.json")
+        or path.endswith(("/catalog.json", "/manifest.json", "/provenance.json"))
+        or response.status_code >= 400):
         response.headers["Cache-Control"] = "no-store"
     if DESKTOP_KEY and request.url.path == "/api/v1/capabilities":
         response.headers["X-Stringcraft-Desktop-Ready"] = hashlib.sha256(
@@ -288,6 +303,20 @@ def capabilities():
         },
         "maxUploadBytes": MAX_BYTES,
     }
+
+
+@app.post("/api/v1/runtime-check", status_code=202)
+async def retry_runtime_check():
+    global ENGINE
+    if SWITCHING_RUNTIME or ENGINE.get("status") == "checking":
+        return ENGINE
+    if any(job["status"] in ("queued", "running") for job in JOBS.values()):
+        raise HTTPException(409, "分析任务进行中，请完成后重新检查。")
+    ENGINE = {"status": "checking", "ready": False}
+    task = asyncio.create_task(refresh_engine())
+    TASKS.add(task)
+    task.add_done_callback(TASKS.discard)
+    return ENGINE
 
 
 def inbox_file(name: str) -> Path:
@@ -642,6 +671,13 @@ async def analyze_asset(body: dict = Body(...)):
         )
     except (ValueError, FileNotFoundError):
         raise HTTPException(404, "Audio asset unavailable")
+    grid = body.get("grid")
+    if grid is not None and (
+        not isinstance(grid, dict) or set(grid) != {"bpm", "pickup"}
+        or any(type(v) not in (float, int) for v in grid.values())
+        or not 40 <= grid["bpm"] <= 240 or not 0 <= grid["pickup"] <= 4
+    ):
+        raise HTTPException(400, "Invalid solo grid")
     mode = "track-vocal" if operation == "vocal-melody" else "track-transcribe"
     cache_key = hashlib.sha256(
         (
@@ -649,6 +685,7 @@ async def analyze_asset(body: dict = Body(...)):
             + str(body.get("backingAssetId", ""))
             + mode
             + PIPELINE_VERSION
+            + json.dumps(grid, sort_keys=True)
             + ("phrasing-1" if mode == "track-vocal" else "")
         ).encode()
     ).hexdigest()
@@ -668,7 +705,7 @@ async def analyze_asset(body: dict = Body(...)):
         "cacheKey": cache_key,
     }
     task = asyncio.create_task(
-        run_job(identifier, source, mode, {"backing": str(backing)} if backing else {})
+        run_job(identifier, source, mode, {"backing": str(backing) if backing else None, "grid": grid})
     )
     TASKS.add(task)
     task.add_done_callback(TASKS.discard)

@@ -303,7 +303,7 @@ export default function SourceControls({
         <button
           className="button accent full generate-button"
           disabled={!ready || !!busy || !project.notes.length}
-          onClick={generate}
+          onClick={() => void generate()}
         >
           {generation?.status === "running" ? (
             <LoaderCircle size={18} className="spin" />
