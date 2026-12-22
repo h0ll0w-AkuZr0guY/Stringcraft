@@ -89,6 +89,7 @@ export interface InstrumentDefinition {
 }
 export interface Arrangement<N extends NoteEvent = GuitarNote> {
   sourceTrackIds?: string[];
+  soloRevision?: string;
   profile?: import("./arrangement-draft").ArrangementProfile;
   id: string;
   instrumentId: string;

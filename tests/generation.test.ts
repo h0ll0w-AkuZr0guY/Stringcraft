@@ -1,3 +1,4 @@
+import { arrangementRevision } from "../packages/music/arrangement-revision";
 import { extractMelody } from "../plugins/melody";
 import { beforeEach, expect, it, vi } from "vitest";
 import { demoProject } from "../packages/music/demo";
@@ -262,6 +263,12 @@ it("validated solo goes through the guitar worker without editing source tracks"
     () => {},
   );
   expect(result.advice).toContain("润色完成");
+  const snapshot = JSON.parse(JSON.stringify(result.project));
+  expect(snapshot.arrangement.soloRevision).toBe(arrangementRevision(snapshot));
+  snapshot.tracks[1].soloLine.line[0].midi++;
+  expect(snapshot.arrangement.soloRevision).not.toBe(
+    arrangementRevision(snapshot),
+  );
   expect(result.project.arrangement?.performance?.issues).toEqual([]);
   expect(p).toEqual(original);
 });

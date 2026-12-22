@@ -338,6 +338,7 @@ export async function runGeneration(
         [next, line, config],
         signal,
       );
+      polished.soloRevision = arrangementRevision(next);
       const updated = {
         ...next,
         arrangement: polished,

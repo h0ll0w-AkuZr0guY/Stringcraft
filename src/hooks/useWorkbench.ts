@@ -299,13 +299,15 @@ export function useWorkbench() {
       project.arrangement.goal !== goal ||
       (project.arrangement.profile ?? "classic") !== profile ||
       project.arrangement.score?.tempo[0].bpm !== project.bpm ||
-      (project.arrangementDraft
-        ? project.arrangementDraft.inputFingerprint !==
-            arrangementRevision(project) ||
-          project.arrangementDraft.options.pattern !== pattern
-        : !!project.score &&
-          JSON.stringify(project.arrangement.score) !==
-            JSON.stringify(project.score)));
+      (project.arrangement.soloRevision
+        ? project.arrangement.soloRevision !== arrangementRevision(project)
+        : project.arrangementDraft
+          ? project.arrangementDraft.inputFingerprint !==
+              arrangementRevision(project) ||
+            project.arrangementDraft.options.pattern !== pattern
+          : !!project.score &&
+            JSON.stringify(project.arrangement.score) !==
+              JSON.stringify(project.score)));
   function stop() {
     transport.pause();
     referenceLoad.current?.abort();

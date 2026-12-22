@@ -8,7 +8,7 @@ if (!output)
 const { outputFiles } = await build({
   stdin: {
     contents:
-      'export * from "./packages/music/solo-advisor";export {validateProject} from "./packages/contracts";export {finishSolo} from "./plugins/guitar/finish";',
+      'export {arrangementRevision} from "./packages/music/arrangement-revision";export * from "./packages/music/solo-advisor";export {validateProject} from "./packages/contracts";export {finishSolo} from "./plugins/guitar/finish";',
     resolveDir: process.cwd(),
   },
   platform: "node",
@@ -16,11 +16,17 @@ const { outputFiles } = await build({
   format: "esm",
   write: false,
 });
-const { validateProject, finishSolo, makeMenu, askSolo, soloControls } =
-  await import(
-    "data:text/javascript;base64," +
-      Buffer.from(outputFiles[0].contents).toString("base64")
-  );
+const {
+  arrangementRevision,
+  validateProject,
+  finishSolo,
+  makeMenu,
+  askSolo,
+  soloControls,
+} = await import(
+  "data:text/javascript;base64," +
+    Buffer.from(outputFiles[0].contents).toString("base64")
+);
 const read = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
 const p = read(input);
 validateProject(p);
@@ -58,6 +64,7 @@ const a = (p.arrangement = finishSolo(
   intro?.arrangement.performance,
 ));
 delete p.arrangementDraft;
+a.soloRevision = arrangementRevision(p);
 p.id = crypto.randomUUID();
 p.name += controls === "--ai" ? " · AI 润色" : " · 连奏草稿";
 p.updatedAt = new Date().toISOString();

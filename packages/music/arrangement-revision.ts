@@ -18,6 +18,8 @@ export function arrangementRevision(project: MusicProject): string {
       t.harmonyAnalysis,
       ...(t.phraseEvidence ? [t.phraseEvidence] : []),
       t.analysisRevision,
+      ...(t.soloLine ? [t.soloLine] : []),
+      ...(t.pickedOpening ? [t.pickedOpening] : []),
     ]),
   ]);
   let a = 2166136261,
