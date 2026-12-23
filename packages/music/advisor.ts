@@ -2,12 +2,15 @@ export interface AISettings {
   key: string;
   endpoint: string;
   model: string;
+  audioReview?: boolean;
+  rounds?: 1 | 2;
 }
 export async function requestJSON(
   settings: AISettings,
   system: string,
   input: unknown,
   signal?: AbortSignal,
+  clip?: string,
 ) {
   const endpoint = new URL(settings.endpoint);
   if (
@@ -38,13 +41,36 @@ export async function requestJSON(
       body: JSON.stringify({
         model: settings.model.trim(),
         temperature: 0,
-        ...(endpoint.hostname === "dashscope.aliyuncs.com"
-          ? { enable_thinking: false }
-          : {}),
-        messages: [
-          { role: "system", content: system },
-          { role: "user", content: JSON.stringify(input) },
-        ],
+        ...(clip
+          ? {
+              modalities: ["text"],
+              stream: false,
+              reasoning_effort: "none",
+              response_format: { type: "json_object" },
+            }
+          : endpoint.hostname === "dashscope.aliyuncs.com"
+            ? { enable_thinking: false }
+            : {}),
+        messages: clip
+          ? [
+              {
+                role: "user",
+                content: [
+                  {
+                    type: "input_audio",
+                    input_audio: { data: clip, format: "wav" },
+                  },
+                  {
+                    type: "text",
+                    text: system + "\\n" + JSON.stringify(input),
+                  },
+                ],
+              },
+            ]
+          : [
+              { role: "system", content: system },
+              { role: "user", content: JSON.stringify(input) },
+            ],
       }),
     },
   );

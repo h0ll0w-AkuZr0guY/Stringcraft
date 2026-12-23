@@ -14,7 +14,7 @@ test("Pages upgrades cached components, recovers a stale tab and exports the act
   await expect(generate).toBeEnabled();
   await expect(
     page.getByRole("button", { name: "专业模式", exact: true }),
-  ).toHaveCount(0);
+  ).toBeVisible();
   await page.evaluate(
     () =>
       new Promise<void>((resolve, reject) => {
@@ -98,4 +98,66 @@ test("Pages handles invalid audio, retries it and distinguishes silence from mus
   await input.setInputFiles("tests/fixtures/audio/silence.wav");
   await expect(page.getByRole("status")).toContainText("未识别到可用音符");
   await expect(page.getByTestId("analysis-failure")).toHaveCount(0);
+});
+
+test("Pages can polish without credentials, review twice, switch versions and encode MP3", async ({
+  page,
+}) => {
+  let calls = 0;
+  await page.route("https://dashscope.aliyuncs.com/**", async (route) => {
+    const body = route.request().postDataJSON();
+    const input = JSON.parse(body.messages[1].content);
+    expect(JSON.stringify(input)).not.toContain("林间来信");
+    calls++;
+    const answer =
+      calls === 1
+        ? {
+            key: 0,
+            ending: 0,
+            fills: input.gaps.map((_: unknown, gap: number) => ({
+              gap,
+              style: "sparse",
+            })),
+          }
+        : { phrasing: "retain" };
+    await route.fulfill({
+      json: { choices: [{ message: { content: JSON.stringify(answer) } }] },
+    });
+  });
+  await page.goto("./?view=guitar");
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  await page
+    .getByLabel("编配目标", { exact: true })
+    .first()
+    .selectOption("fingerstyle");
+  await button("日常").first().click();
+  await button("本地润色").click();
+  const result = page.getByTestId("generation-result");
+  await expect(result).toContainText("本地润色");
+  expect(calls).toBe(0);
+  await button("AI 润色").click();
+  const dlg = page.getByRole("dialog");
+  await expect(dlg.getByLabel(/百炼 Omni/)).not.toBeChecked();
+  await dlg.locator("input[type=password]").fill("mock-only");
+  await button("完成设置").click();
+  await button("AI 润色").click();
+  await expect(result).toContainText("2 轮");
+  expect(calls).toBe(2);
+  await button("简易扫弦").click();
+  await expect(button("简易扫弦")).toBeDisabled();
+  await expect(page.locator(".tab-stroke-arrow").first()).toBeVisible();
+  await button("日常指弹").click();
+  await expect(button("日常指弹")).toBeDisabled();
+  await button("导出").click();
+  const pending = page.waitForEvent("download");
+  await button("编配 MP3").click();
+  const file = await pending;
+  expect(file.suggestedFilename()).toMatch(/\.mp3$/);
+  const mp3 = await readFile((await file.path())!);
+  expect(mp3.length).toBeGreaterThan(100000);
+  expect(mp3[0]).toBe(255);
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain(
+    "mock-only",
+  );
 });

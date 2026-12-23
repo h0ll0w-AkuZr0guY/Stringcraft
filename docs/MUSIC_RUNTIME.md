@@ -1,5 +1,7 @@
 # Stringcraft 音乐运行扩展 1.0.1
 
+[下载本次 Windows 核心包](https://github.com/h0ll0w-AkuZr0guY/Stringcraft/releases/tag/v0.2.2-rc.3)
+
 Windows x64 核心应用可以独立完成基础转录、编配和导出。这个扩展增加分轨与本地和弦分析。CPU 和 CUDA 任选其一。CUDA 版使用 PyTorch 的 CUDA 12.4 运行库，需要可用的 NVIDIA 驱动。版本状态与使用的实际设备可以在应用全局设置查看。
 
 [下载扩展与 SHA-256](https://github.com/h0ll0w-AkuZr0guY/Stringcraft/releases/tag/music-runtime)

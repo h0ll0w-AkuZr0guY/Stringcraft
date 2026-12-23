@@ -235,7 +235,7 @@ function WorkbenchView({
             <Gamepad2 size={19} />
             {pagesEdition ? "键盘试玩" : "键盘练习"}
           </button>
-          {!pagesEdition && (
+          {
             <button
               className={page === "plugins" ? "active" : ""}
               onClick={() => section("plugins")}
@@ -246,7 +246,7 @@ function WorkbenchView({
                 <span className="nav-badge">{controller.pluginCount}</span>
               )}
             </button>
-          )}
+          }
           <a href="docs/index.html" target="_blank" rel="noreferrer">
             <BookOpen size={19} />
             使用与开发文档
@@ -261,6 +261,11 @@ function WorkbenchView({
           >
             GitHub 开源项目 <ArrowUpRight size={14} />
           </a>
+          {pagesEdition && (
+            <a href="docs/MUSIC_RUNTIME.html" target="_blank" rel="noreferrer">
+              下载桌面版与分轨扩展 <ArrowUpRight size={14} />
+            </a>
+          )}
           <span className="version">{__APP_VERSION__}</span>
         </div>
       </aside>

@@ -1,6 +1,6 @@
 {
   "name": "stringcraft",
-  "version": "0.2.2-rc.2",
+  "version": "0.2.2-rc.3",
   "private": true,
   "type": "module",
   "description": "A local-first, extensible polyphonic note editor and instrument workbench",
@@ -19,6 +19,7 @@
     "format": "prettier --write \"src/**/*.{ts,tsx,css}\" \"packages/**/*.ts\" \"plugins/**/*.ts\" \"scripts/*.mjs\" \"tests/**/*.ts\" \"*.{json,ts}\""
   },
   "dependencies": {
+    "@breezystack/lamejs": "1.2.7",
     "@coderline/alphatab": "1.9.0",
     "@spotify/basic-pitch": "1.0.1",
     "@tensorflow/tfjs": "^3.21.0",

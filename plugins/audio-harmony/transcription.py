@@ -42,6 +42,17 @@ def transcribe_track(path, prefix="instrumental"):
     )
 
 
+def stem_levels(voice, backing, rate):
+    """Relative and absolute energy prevent a normalized noise floor becoming a lead."""
+    levels = []
+    for i in range(0, len(voice), rate):
+        def rms(x):
+            return float(np.sqrt(np.mean(np.square(x[i:i+rate]))))
+        v, b = rms(voice), rms(backing)
+        levels.append(round(min(1., v / max(.001, .10 * b)), 3))
+    return levels
+
+
 def analyze_saved_track(source, output, vocal, emit, backing=None, grid=None):
     import soundfile as sf
     from melody import vocal_melody
@@ -81,7 +92,7 @@ def analyze_saved_track(source, output, vocal, emit, backing=None, grid=None):
         frames = voice_frames(resample_poly(audio.mean(1), 11025, rate))
         accompaniment, _ = transcribe_track(backing)
         line = phrase_line(frames, accompaniment, notes, grid["bpm"], grid["pickup"], duration)
-        extra["soloLine"] = {**grid, **line}
+        extra["soloLine"] = {**grid, **line, "levels": stem_levels(audio, support, rate)}
     return dict(
         **extra,
         duration=duration,

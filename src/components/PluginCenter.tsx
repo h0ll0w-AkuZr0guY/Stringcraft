@@ -1,4 +1,4 @@
-import { nativeHost } from "../edition";
+import { nativeHost, pagesEdition } from "../edition";
 import {
   localCapabilities,
   localPluginInbox,
@@ -61,7 +61,8 @@ export default function PluginCenter({
           ).privatePractice()
         )?.version,
       );
-    setLocalEngine((await localCapabilities())?.engine ?? null);
+    if (!pagesEdition)
+      setLocalEngine((await localCapabilities())?.engine ?? null);
     const pairs = await Promise.all(
       items.map(async (m) => {
         const p = await installed(m.id);
@@ -329,7 +330,17 @@ export default function PluginCenter({
                       </small>
                     ))}
                     <small style={{ display: "block" }}>
-                      从工作台的“识别方式”选择本地伴奏增强；当前为实验功能。
+                      {pagesEdition ? (
+                        <a
+                          href="docs/MUSIC_RUNTIME.html"
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          需要 Windows 桌面版和运行扩展，查看下载与安装
+                        </a>
+                      ) : (
+                        "从工作台的识别方式选择本地分轨。"
+                      )}
                     </small>
                   </div>
                 ) : (

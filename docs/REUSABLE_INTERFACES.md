@@ -168,3 +168,10 @@ MusicProject 可选 arrangementDraft、melodyEvidence；旧项目省略即可，
 - `GET /api/v1/capabilities` 提供 `appVersion`、`buildSha`、`builtAt` 和运行环境状态。`POST /api/v1/runtime-check` 使用相同的桌面会话认证，接受重查请求后返回 202，调用方从 capabilities 轮询。重复重查共享探测。
 - `ensureBundledPlugin` 更新现有的启用组件，保留禁用、签名覆盖和手动回退固定的版本。缺失或停用的编配组件由用户通过界面显式修复。
 - `GenerationError.recovery` 增加 `melody`，表示当前材料可改用单线练习。单线编配 JSON 记录 `Arrangement.goal` 与生成时的参考谱网格。旧项目仍可缺省。
+
+## 0.2.2-rc.3 指弹复核
+
+- runGeneration 的 polish 仅在日常、未移调、非锁定的吉他独奏启用。AISettings.rounds 可为 1 或 2，默认 2。audioReview 默认关闭。空 Key 走本地分支。取消必须抛出，禁止把取消当作模型失败提交。
+- SoloLine.levels 是按秒的独立轨支持度，值域 0 至 1。旧项目可缺省。soloEvidence 不依赖曲名。measureSolo 按一对一的同音起点计算覆盖，betterSolo 同时检查综合分、覆盖、重弹和大跳。
+- MusicPlugin.adviseSolo 选择受限菜单，reviewSolo 接收既有选择、指标、可选的合成试听和候选指标，输出 retain、hold 或 articulate。仅允许界面显式开启的音频复核传输合成音频，禁止传入原音频、路径或密钥作为提示词。
+- Arrangement.soloReport 保存来源计数、完成的轮数、采用的索引、逐轮数值和是否成功听审。索引 0 是本地底稿。MusicPlugin.deriveSolo(base,version) 接受 strum 或 technique，保持输入不可变，不触发转录和外部服务。吉他包 0.6.0 与编配助手 0.3.0 提供上述接口。

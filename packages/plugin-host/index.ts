@@ -264,6 +264,7 @@ export async function invoke<T>(
     | "analyzeHarmony"
     | "analyzeTimeline"
     | "finishSolo"
+    | "deriveSolo"
     | "recommendCapos",
   args: unknown[],
   signal?: AbortSignal,

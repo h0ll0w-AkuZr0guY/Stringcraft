@@ -389,7 +389,7 @@ internal sealed class WorkbenchWindow : Form
         catch (Exception error) when (error is IOException or JsonException or UnauthorizedAccessException) { }
         string packaged = Path.Combine(AppContext.BaseDirectory, "_internal", "runtime_plugins");
         return Environment.GetEnvironmentVariable("STRINGCRAFT_PLUGIN_DIR")
-            ?? (Directory.Exists(packaged) ? packaged : Path.Combine(AppContext.BaseDirectory, "runtime_plugins"));
+            ?? (File.Exists(Path.Combine(packaged, "local-separation", "python", "python.exe")) ? packaged : Path.Combine(AppContext.BaseDirectory, "runtime_plugins"));
     }
 
     private bool ChooseModelDirectory(IWin32Window owner)

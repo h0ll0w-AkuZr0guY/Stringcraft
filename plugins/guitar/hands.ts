@@ -58,9 +58,11 @@ export function validFingerState(active: GuitarAction[]): boolean {
 }
 export function assignNewActions(actions: GuitarAction[]): GuitarAction[] {
   const kept: GuitarAction[] = [];
-  // Solve protected melody first. Bass uses a free finger throughout its entire hold.
+  // Reserve open strings before considering barres. Otherwise a later open
+  // string can invalidate a barre that has already been assigned.
   for (const action of [...actions].sort(
     (a, b) =>
+      Number(a.fret !== 0) - Number(b.fret !== 0) ||
       (a.role === "melody" ? 0 : 1) - (b.role === "melody" ? 0 : 1) ||
       a.beat - b.beat,
   )) {

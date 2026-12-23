@@ -20,33 +20,45 @@ test("opt-in actual Pages BYOK call uses the official provider and validated can
   await expect(
     page.getByRole("button", { name: "生成吉他编配", exact: true }),
   ).toBeEnabled();
-  try {
-    await page.getByRole("button", { name: "API 设置", exact: true }).click();
-    await page.getByPlaceholder("仅保留在当前页面内存").fill(key);
-    await page.getByRole("button", { name: "完成设置", exact: true }).click();
-    await page.locator(".generation-advanced-controls > summary").click();
-    await page.getByRole("checkbox", { name: /AI 变调夹建议/ }).check();
-    const response = page.waitForResponse(
-      (r) =>
-        r.url() ===
-        "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
-    );
-    await page
-      .getByRole("button", { name: "生成吉他编配", exact: true })
-      .click();
-    expect((await response).status()).toBe(200);
-    await expect(page.locator(".advice")).toContainText("AI 已选择");
-    const d = page.waitForEvent("download");
-    await page.getByRole("button", { name: "导出项目", exact: true }).click();
-    const file = await d;
-    const exported = await readFile((await file.path())!, "utf8");
-    // Boolean assertion avoids printing either credential or exported content.
-    expect(exported.includes(key)).toBe(false);
-  } finally {
-    // Remove before failure diagnostics can inspect the UI; context is then closed.
-    if (!(await page.getByPlaceholder("仅保留在当前页面内存").isVisible()))
-      await page.getByRole("button", { name: "API 设置", exact: true }).click();
-    await page.getByPlaceholder("仅保留在当前页面内存").fill("");
-    await page.getByRole("button", { name: "清除 Key", exact: true }).click();
-  }
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  const endpoint = "https://dashscope.aliyuncs.com/compatible-mode/v1";
+  const origin = new URL(page.url());
+  if (!["127.0.0.1", "localhost"].includes(origin.hostname))
+    throw Error("Run credential tests on a local preview");
+  await page
+    .getByLabel("编配目标", { exact: true })
+    .first()
+    .selectOption("fingerstyle");
+  await button("日常").first().click();
+  await button("AI 润色").click();
+  const dlg = page.getByRole("dialog");
+  await expect(dlg.getByLabel("API 地址")).toHaveValue(endpoint);
+  if (process.env.STRINGCRAFT_TEST_OMNI === "1")
+    await dlg.getByLabel(/百炼 Omni/).check();
+  let calls = 0;
+  page.on("response", (r) => {
+    if (r.url() === endpoint + "/chat/completions" && r.status() === 200)
+      calls++;
+  });
+  await dlg
+    .locator("input[type=password]")
+    .fill(key)
+    .catch(() => {
+      throw Error("Credential field unavailable");
+    });
+  await button("完成设置").click();
+  await button("AI 润色").click();
+  await expect(page.getByTestId("generation-result")).toContainText("2 轮", {
+    timeout: 105000,
+  });
+  expect(calls).toBe(2);
+  await button("导出").click();
+  const d = page.waitForEvent("download");
+  await button("导出项目 JSON").click();
+  const exported = await readFile((await (await d).path())!, "utf8");
+  expect(exported.includes(key)).toBe(false);
+  expect(JSON.parse(exported).arrangement.soloReport.audio).toBe(
+    process.env.STRINGCRAFT_TEST_OMNI === "1",
+  );
 });

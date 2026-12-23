@@ -15,7 +15,7 @@ export function makeMenu(
 ): SoloMenu {
   const score = p.arrangement?.score;
   if (!score?.chords.length || !f.line.length)
-    throw Error("需要和弦和人声旋律");
+    throw Error("需要和弦和旋律证据");
   const chords = score.chords,
     last = chords.at(-1)!,
     prev = chords.at(-2) ?? last;
@@ -231,4 +231,33 @@ export function soloControls(
     result.cadence = target.name;
   }
   return result;
+}
+export async function reviewSolo(
+  ai: AISettings,
+  menu: SoloMenu,
+  previous: SoloChoice,
+  metrics: import("../contracts/solo").SoloMetrics,
+  signal: AbortSignal,
+  clip?: string,
+  alternatives?: Record<string, import("../contracts/solo").SoloMetrics>,
+) {
+  const instructions =
+    'Review a solo guitar arrangement. Output only JSON {"phrasing":"hold"} with exactly one key. Choose hold to sustain notes across short gaps when repeated, breaks or unsupported are high. Choose articulate to protect strong passing pitches if melody coverage is low. The local renderer has measured each alternative against the same source. Prefer the highest score that preserves coverage and does not increase jumps or unsupported repeats. Choose retain if neither improves the metrics. Coverage is percent of local lead onsets matched, repeated counts rapid repeats, unsupported counts unmatched repeats, jumps counts wide leaps, breaks counts broken short phrases.' +
+    (clip
+      ? " Listen to this excerpt rendered from the generated score. Prioritize phrasing. Do not identify it."
+      : "");
+  const result = await requestJSON(
+    clip ? { ...ai, model: "qwen3.8-omni-flash" } : ai,
+    instructions,
+    { menu, previous, metrics, alternatives },
+    signal,
+    clip,
+  );
+  if (
+    !result ||
+    Object.keys(result).length !== 1 ||
+    !["hold", "articulate", "retain"].includes(result.phrasing)
+  )
+    throw Error("无效的乐句建议");
+  return { choice: validateChoice(menu, previous), phrasing: result.phrasing };
 }

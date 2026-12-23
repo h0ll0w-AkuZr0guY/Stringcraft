@@ -283,10 +283,12 @@ export function recommend(
     score: score(capo),
   })).sort((a, b) => b.score - a.score);
 }
+import { deriveSolo } from "./variants";
 import { finishSolo } from "./finish";
 export default {
   ...guitarPerformancePlugin,
   finishSolo,
+  deriveSolo,
   instrument: guitar,
   arrange,
   recommendCapos: (notes, options) =>

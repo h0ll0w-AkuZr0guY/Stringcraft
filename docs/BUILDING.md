@@ -34,7 +34,7 @@ ci.yml 检查推送及 PR。pages.yml 手动发布网页。release.yml 手动对
 
 维护者发布前检查差异、第三方许可、质量报告、版本和下载包。0.1.0 只能标记 preview，真人试弹与真实混音门槛未过前不作为稳定版 Latest。不要覆盖历史附件；新环境包应使用新版本名，提供 SHA-256。
 
-真实 Pages 的 BYOK 验证使用显式设置 STRINGCRAFT_PROVIDER_KEY_FILE 后运行 provider.spec.ts，默认跳过且禁止录屏、截图和 trace；普通 CI 永不读取或调用密钥。
+本地预览的 BYOK 验证使用显式设置 STRINGCRAFT_PROVIDER_KEY_FILE 后运行 provider.spec.ts，默认跳过且禁止录屏、截图和 trace；普通 CI 永不读取或调用密钥。
 
 ## 本地试用包
 
@@ -48,7 +48,7 @@ ci.yml 检查推送及 PR。pages.yml 手动发布网页。release.yml 手动对
 
 ## 0.2.0 公开发布
 
-npm run build 生成桌面 WebView2 资源，npm run build:pages 生成仅常规模式和原创试玩的 dist-pages。后者检查产物版别及私有内容。Pages 从 main 对应受测提交手动部署。
+npm run build 生成桌面 WebView2 资源，npm run build:pages 生成包含双模式、浏览器插件、两轮润色和原创试玩的 dist-pages。后者检查产物版别及私有内容。Pages 从 main 对应受测提交手动部署。
 
 核心 Windows ZIP 由固定提交生成。长期运行扩展分别生成 CPU、CUDA 资产，执行 python scripts/build-runtime-extensions.py --output-root artifacts/extensions。扩展是安装包，初始化时按固定版本从上游下载组件与模型，保留每个依赖的来源和许可。详见 [安装说明](MUSIC_RUNTIME.md)。
 
@@ -67,3 +67,28 @@ Salamander 音色与其许可随源码分发，直接执行 `npm run build` 即�
 用 `uv pip install --break-system-packages --python <工作区>/runtime/local-separation/python/python.exe -r scripts/requirements-build.txt` 把构建与测试依赖装到共享环境。执行 `npm run build` 后，用同一 Python 执行 `scripts/build-local.py --stage-app`。暂存的 `app.next` 通过桌面与模型验收后替换 `app`。试用更新无需构建 ZIP 或复制模型环境。
 
 升级模型时，在 `.maintenance` 内准备新的 `local-separation`，退出弦作后执行 `scripts/activate-workspace-runtime.ps1 -Candidate <目录>`。命令会探测新环境再交换目录，再次探测通过后清除旧环境。试运行、构建、源谱、密钥和私人插件按目录管理，均不得提交到源码仓库。
+
+## 从公开源码验收 0.2.2-rc.3
+
+检出标签 v0.2.2-rc.3。使用 Node 22、Python 3.11，在仓库根目录执行以下命令。Pages 与普通版各自使用独立构建目录。
+
+```sh
+npm ci
+npm run check
+npx playwright install chromium
+npm run build
+npm run test:e2e
+npm run build:pages
+```
+
+在 PowerShell 执行以下命令。Linux 下可用 STRINGCRAFT_E2E_PAGES=1 npm run test:e2e。测试会在 /Stringcraft/ 子路径检查插件更新、错误恢复、示例曲本地生成、模拟两轮响应、切换弹法与 MP3 下载，不需要密钥。
+
+```powershell
+$env:STRINGCRAFT_E2E_PAGES='1'
+npm run test:e2e
+Remove-Item Env:STRINGCRAFT_E2E_PAGES
+```
+
+真实模型验证为单独的付费测试，仅接受环回预览地址。先执行 npm run build。将 STRINGCRAFT_PROVIDER_KEY_FILE 指向仓库外自己的纯文本密钥文件，按需指定 STRINGCRAFT_TEST_OMNI=1，执行 npm run test:e2e -- provider.spec.ts。测试使用内置原创乐句，禁止诊断录屏。完成后移除这两个环境变量。不能在公开 CI 配置个人密钥。
+
+独立 Windows 构建需先执行 python -m pip install -r scripts/requirements-build.txt，使用 .NET 8 SDK。桌面核心执行 python scripts/build-local.py，扩展安装器执行 python scripts/build-runtime-extensions.py --output-root artifacts/extensions。获取上游依赖与模型仍需网络。新版本优先复用已有的 1.0.1 扩展。

@@ -5,6 +5,8 @@ export interface Opening {
   attacks: { step: number; midi: number; strength: number; sourceId: string }[];
 }
 export interface SoloLine {
+  levels?: number[];
+
   offset: number;
   div: number;
   line: {
@@ -15,7 +17,23 @@ export interface SoloLine {
     instrumental?: boolean;
   }[];
 }
+export interface SoloMetrics {
+  coverage: number;
+  repeated: number;
+  jumps: number;
+  breaks: number;
+  unsupported: number;
+  score: number;
+}
+export interface SoloReport {
+  source: { voice: number; instrument: number };
+  rounds: number;
+  selected: number;
+  metrics: SoloMetrics[];
+  audio: boolean;
+}
 export interface SoloOptions {
+  phrasing?: "hold" | "articulate";
   tonic?: number;
   modulationBeat?: number;
   shift?: number;

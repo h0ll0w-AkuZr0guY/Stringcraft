@@ -56,9 +56,14 @@ export default function APISettingsDialog({
           </select>
         </label>
       </section>
-      {!pagesEdition && (
+      {
         <section>
           <h3>云端编配助手</h3>
+          {pagesEdition && (
+            <p>
+              网页使用浏览器转录，云端请求由浏览器直连。服务商需允许跨域访问。请仅在可信设备上输入自己的临时密钥。
+            </p>
+          )}
           <label className="inline-check">
             <input
               type="checkbox"
@@ -72,7 +77,13 @@ export default function APISettingsDialog({
               API 地址
               <input
                 value={c.ai.endpoint}
-                onChange={(e) => c.setAI({ ...c.ai, endpoint: e.target.value })}
+                onChange={(e) =>
+                  c.setAI({
+                    ...c.ai,
+                    endpoint: e.target.value,
+                    audioReview: false,
+                  })
+                }
               />
             </label>
             <label>
@@ -93,10 +104,41 @@ export default function APISettingsDialog({
               placeholder="仅保留在本次会话"
             />
           </label>
+          <label>
+            独奏指弹润色
+            <select
+              value={c.ai.rounds ?? 2}
+              onChange={(e) =>
+                c.setAI({
+                  ...c.ai,
+                  rounds: Number(e.target.value) as 1 | 2,
+                  audioReview: false,
+                })
+              }
+            >
+              <option value={2}>两轮 · 编配后复核连奏</option>
+              <option value={1}>一轮 · 只调整乐段和收尾</option>
+            </select>
+          </label>
+          {c.ai.rounds !== 1 &&
+            c.ai.endpoint.trim().replace(/\/$/, "") ===
+              "https://dashscope.aliyuncs.com/compatible-mode/v1" && (
+              <label className="inline-check">
+                <input
+                  type="checkbox"
+                  checked={!!c.ai.audioReview}
+                  onChange={(e) =>
+                    c.setAI({ ...c.ai, audioReview: e.target.checked })
+                  }
+                />
+                百炼 Omni 听审 · 第 2 轮额外发送约 6
+                秒合成吉他试听，不上传原录音
+              </label>
+            )}
           <p className="settings-privacy">
             <LockKeyhole size={16} />
             自动选夹只提交候选评分、音符数量和难度。独奏指弹的「AI
-            润色」需单独点击，只发送速度、调性候选、器乐空档统计和收尾选项。两项均可能产生费用。仅使用可信的
+            润色」需单独点击，默认只发送速度、调性与收尾候选、空档统计和乐句指标。每次润色最多调用两次，可能产生费用。仅使用可信的
             HTTPS 接口，需兼容 OpenAI Chat Completions。密钥仅本次会话有效。
           </p>
           <button
@@ -106,7 +148,7 @@ export default function APISettingsDialog({
             清除 Key
           </button>
         </section>
-      )}
+      }
       {host && (
         <section>
           <h3>本地模型</h3>

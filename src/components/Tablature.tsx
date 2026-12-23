@@ -1,3 +1,4 @@
+import { rhythmGlyphs } from "../../packages/music/tab-rhythm.mjs";
 import { alphaPiano } from "../../plugins/piano/alpha";
 import type { NoteEvent } from "../../packages/contracts";
 import type { AlphaTabApi, model } from "@coderline/alphatab";
@@ -153,8 +154,8 @@ export function Tablature({
                 {score.meter[0].numerator}/{score.meter[0].denominator}
               </div>
               <small>
-                ↑ 低弦至高弦（下扫）　↓ 高弦至低弦（上扫）　× 闷音　⌒
-                延音／连奏　1–4 / p i m a 指法
+                ↑ 低弦至高弦（下扫）　↓ 高弦至低弦（上扫）　× 闷音　⌒ 连奏　( )
+                延音　下方符干标起音节奏　和弦供参考
               </small>
             </header>
           )}
@@ -284,7 +285,9 @@ export function Tablature({
                                     12,
                                   quality: chord.quality,
                                 })}
-                                {chord.origin === "estimated" ? " ?" : ""}
+                                {!paper && chord.origin === "estimated"
+                                  ? " ?"
+                                  : ""}
                               </text>
                               {paper && grip && (
                                 <ChordDiagram
@@ -330,7 +333,7 @@ export function Tablature({
                               y={79 + (n.string - 1) * 23}
                               className="time-label"
                             >
-                              ~
+                              {paper ? `(${n.fret})` : "~"}
                             </text>
                             <line
                               x1={52}
@@ -347,7 +350,8 @@ export function Tablature({
                               stroke={
                                 n.role === "melody" ? "#7b9c89" : "#c5b79a"
                               }
-                              strokeWidth={2}
+                              className="tab-duration"
+                              strokeWidth={1}
                             />
                           </g>
                         ))}
@@ -379,7 +383,8 @@ export function Tablature({
                                   stroke={
                                     n.role === "melody" ? "#7b9c89" : "#c5b79a"
                                   }
-                                  strokeWidth={2}
+                                  className="tab-duration"
+                                  strokeWidth={1}
                                 />
                                 <g
                                   className="tab-note"
@@ -410,7 +415,7 @@ export function Tablature({
                                         ? "#d8ad6b"
                                         : n.locked
                                           ? "#dbe7e0"
-                                          : "#fafbf8"
+                                          : "#fff"
                                     }
                                   />
                                   <text
@@ -456,36 +461,50 @@ export function Tablature({
                               </g>
                             );
                           })}
-                          <line
-                            x1={column.x}
-                            x2={column.x}
-                            y1={207}
-                            y2={222}
-                            stroke="#66846d"
-                          />
-                          <text
-                            x={column.x}
-                            y={238}
-                            textAnchor="middle"
-                            className="time-label"
-                          >
-                            {paper && column.notes.length
-                              ? rhythmMark(
-                                  Math.min(
-                                    bar.endBeat,
-                                    secondsToBeat(
-                                      score,
-                                      column.notes[0].start +
-                                        column.notes[0].duration,
-                                    ),
-                                  ) - column.beat,
-                                )
-                              : (column.beat - bar.beat + 1)
-                                  .toFixed(2)
-                                  .replace(/\.?0+$/, "")}
-                          </text>
                         </g>
                       ))}
+                      <g transform="translate(0,205)" aria-label="起音节奏">
+                        {rhythmGlyphs(
+                          bar.columns.filter((c) => c.notes.length),
+                          bar.endBeat,
+                          bar.beat,
+                        ).map(({ x, lines, open, stem, dot }, i) => (
+                          <g key={i}>
+                            {stem && (
+                              <line
+                                x1={x}
+                                x2={x}
+                                y1={0}
+                                y2={25}
+                                stroke="black"
+                                strokeWidth="1.4"
+                              />
+                            )}
+                            {open && (
+                              <ellipse
+                                cx={x - 4}
+                                cy={2}
+                                rx={4}
+                                ry={2.5}
+                                fill="white"
+                                stroke="black"
+                              />
+                            )}
+                            {dot && <circle cx={x + 5} cy={2} r={1.6} />}
+                            {lines.map(({ to, y }) => (
+                              <line
+                                key={y}
+                                x1={x}
+                                y1={y}
+                                x2={to}
+                                y2={y}
+                                stroke="black"
+                                strokeWidth={4}
+                              />
+                            ))}
+                          </g>
+                        ))}
+                      </g>
                       {playAt >= bar.start && playAt < bar.end && (
                         <line
                           data-score-playhead
@@ -583,13 +602,6 @@ function StrokeArrow({
       d={`M ${x} ${down ? bottom : top} V ${end} M ${x - 4} ${back} L ${x} ${end} L ${x + 4} ${back}`}
     />
   );
-}
-
-function rhythmMark(beats: number) {
-  if (beats >= 3.75) return "𝅝";
-  if (beats >= 1.75) return "𝅗𝅥";
-  if (beats >= 0.83) return "♩";
-  return beats >= 0.37 ? "♪" : "𝅘𝅥𝅯";
 }
 
 function ChordDiagram({ x, frets }: { x: number; frets: number[] }) {

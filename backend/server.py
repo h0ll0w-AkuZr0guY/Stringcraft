@@ -61,7 +61,7 @@ PROCESSES: dict[str, asyncio.subprocess.Process] = {}
 TASKS: set[asyncio.Task] = set()
 ENGINE = {"status": "checking", "ready": False}
 SWITCHING_RUNTIME = False
-PIPELINE_VERSION = "audio-harmony-0.5.1-solo"
+PIPELINE_VERSION = "audio-harmony-0.5.2-evidence"
 ASSETS = AudioAssets(USER_ROOT / "assets")
 
 

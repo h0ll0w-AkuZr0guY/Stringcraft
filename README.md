@@ -6,7 +6,7 @@
 
 整曲音符编辑与吉他编配工作台。上传音乐，逐音试听与校订，再生成弹唱伴奏、独奏指弹或单线练习。
 
-[在线工作台](https://h0ll0w-akuzr0guy.github.io/Stringcraft/) · [下载 Windows 桌面版](https://github.com/h0ll0w-AkuZr0guY/Stringcraft/releases/latest) · [下载音乐运行扩展](https://github.com/h0ll0w-AkuZr0guY/Stringcraft/releases/tag/music-runtime) · [开发文档](docs/DEVELOPMENT.md)
+[在线工作台](https://h0ll0w-akuzr0guy.github.io/Stringcraft/) · [下载 Windows 桌面版](https://github.com/h0ll0w-AkuZr0guY/Stringcraft/releases/tag/v0.2.2-rc.3) · [下载音乐运行扩展](https://github.com/h0ll0w-AkuZr0guY/Stringcraft/releases/tag/music-runtime) · [开发文档](docs/DEVELOPMENT.md)
 
 ![CI](https://github.com/h0ll0w-AkuZr0guY/Stringcraft/actions/workflows/ci.yml/badge.svg)
 ![License](https://img.shields.io/badge/license-Apache--2.0-315f56)
@@ -15,9 +15,13 @@
 
 ![弦作音符编辑器实际界面](docs/assets/note-editor.png)
 
-## 0.2.1 桌面版
+## 0.2.2-rc.3 公开试用
 
-Windows 核心包可直接打开独立工作台。新版加入可打印 A4 吉他谱、左右手键位和 Salamander 实录钢琴。分轨和和弦增强通过独立的 [CPU 或 CUDA 扩展](docs/MUSIC_RUNTIME.md) 提供。Pages 提供常规工作台及原创试玩。[使用指南](docs/USAGE.md)
+[复现两轮指弹、简易扫弦与进阶技巧](docs/SOLO_POLISH.md) · [桌面模型安装](docs/MUSIC_RUNTIME.md)
+
+打开在线工作台，选「独奏指弹 → 日常 → 本地润色」。自带密钥可选两轮 AI 复核。导出编配 MP3、项目 JSON 或黑白 A4 谱。无需 Codex。
+
+Windows 核心包可直接打开独立工作台。新版加入可打印 A4 吉他谱、左右手键位和 Salamander 实录钢琴。分轨和和弦增强通过独立的 [CPU 或 CUDA 扩展](docs/MUSIC_RUNTIME.md) 提供。Pages 提供常规和专业界面、插件中心、钢琴谱、吉他谱及原创试玩。[使用指南](docs/USAGE.md)
 
 ## 从一段喜欢的音乐开始
 
@@ -40,11 +44,11 @@ Windows 核心包可直接打开独立工作台。新版加入可打印 A4 吉�
 | 音色 | CC0 钢弦、尼龙实录与 CC BY 3.0 Salamander 钢琴；缺失音域回退合成 |
 | 项目保存 | 桌面独立 WebView2 配置或网页 IndexedDB 自动保存；ZIP 可迁移含音频工程 |
 | 插件中心 | 官方预构建插件、SHA-256 校验、启停/安装/卸载/恢复、版本兼容 |
-| 可选 AI | 自带百炼 Key，比选本地变调夹候选，不上传音频或完整音符序列 |
+| 可选 AI | 使用自己的 Key 比选变调夹和润色指弹。默认只发摘要，可单独开启合成吉他片段听审 |
 | 本地增强（实验） | 独立 Python、FFmpeg、Basic Pitch ONNX、HTDemucs 和冻结 BTC 和弦网络；分离试听、和声对照、实际设备记录 |
 | 钢琴谱与键盘练习 | MIDI、MusicXML 和清晰钢琴独奏；双谱表、发声键盘与原创试玩 |
 
-这是 **0.2.1**。复杂混音仍可能产生明显错音、漏音。吉他伴奏采用和弦指型与节奏型，指弹采用结构声部。真人试弹和实曲识别的验收范围详见 [质量记录](docs/QUALITY.md)。
+这是 **0.2.2-rc.3** 候选版。复杂混音仍可能产生明显错音、漏音。吉他伴奏采用和弦指型与节奏型，指弹采用结构声部。真人试弹和实曲识别的验收范围详见 [质量记录](docs/QUALITY.md)。
 
 当前实际操作录屏见 [音符编辑器演示](docs/assets/note-editor-demo.mp4)，使用原创合成测试音频，无音轨。旧 0.1 下载包保留在原 Release。
 

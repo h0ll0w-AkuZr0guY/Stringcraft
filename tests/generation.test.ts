@@ -11,6 +11,7 @@ const state = vi.hoisted(() => ({
   empty: false,
   invalid: false,
   ai: false,
+  failReview: false,
   cancel: null as AbortController | null,
 }));
 vi.mock("../packages/plugin-host", () => ({
@@ -35,6 +36,10 @@ vi.mock("../packages/plugin-host", () => ({
   install: vi.fn(),
   ensureBundledPlugin: vi.fn(),
   load: async () => ({
+    reviewSolo: async () => {
+      if (state.failReview) throw Error("review failed");
+      return { phrasing: "retain" };
+    },
     adviseSolo: async (
       _: unknown,
       m: import("../packages/contracts/solo").SoloMenu,
@@ -79,7 +84,7 @@ const options = {
   autoCapo: true,
   useAI: false,
 };
-const ai = { key: "", endpoint: "https://example.invalid", model: "mock" };
+const ai = { key: "test", endpoint: "https://example.invalid", model: "mock" };
 beforeEach(() => {
   state.disabled = "";
   state.outdated = "";
@@ -87,6 +92,7 @@ beforeEach(() => {
   state.invalid = false;
   state.cancel = null;
   state.ai = false;
+  state.failReview = false;
   vi.clearAllMocks();
 });
 it("returns a validated new project, preserving the original, and exposes worker phases", async () => {
@@ -263,6 +269,7 @@ it("validated solo goes through the guitar worker without editing source tracks"
     () => {},
   );
   expect(result.advice).toContain("润色完成");
+  expect(result.project.arrangement?.soloReport?.rounds).toBe(2);
   const snapshot = JSON.parse(JSON.stringify(result.project));
   expect(snapshot.arrangement.soloRevision).toBe(arrangementRevision(snapshot));
   snapshot.tracks[1].soloLine.line[0].midi++;
@@ -279,4 +286,71 @@ it("cancel during polish never commits the fallback", async () => {
     runGeneration(soloProject(), soloOptions, ai, control.signal, () => {}),
   ).rejects.toThrow();
   expect(control.signal.aborted).toBe(true);
+});
+
+import { soloEvidence, betterSolo } from "../packages/music/solo-evidence";
+import { deriveSolo } from "../plugins/guitar/variants";
+it("uses instrumental evidence for a weak residual stem and requires no key", async () => {
+  const p = soloProject();
+  p.tracks![1].soloLine!.levels = Array(Math.ceil(p.duration)).fill(0.01);
+  const data = soloEvidence(p);
+  expect(data.source.voice).toBe(0);
+  expect(data.source.instrument).toBeGreaterThan(0);
+  const phases: string[] = [];
+  const result = await runGeneration(
+    p,
+    soloOptions,
+    { ...ai, key: "" },
+    new AbortController().signal,
+    (x) => phases.push(x),
+  );
+  const base = result.project.arrangement!;
+  expect(base.soloReport?.rounds).toBe(0);
+  expect(phases.join("")).not.toContain("首轮");
+  const previous = structuredClone(base);
+  const strum = deriveSolo(base, "strum");
+  expect(strum.notes.length).toBeGreaterThan(0);
+  expect(strum.notes.every((n) => n.attack === "strum" && n.fret <= 5)).toBe(
+    true,
+  );
+  expect(base).toEqual(previous);
+});
+it("keeps the first accepted solo if review fails", async () => {
+  state.ai = true;
+  state.failReview = true;
+  const result = await runGeneration(
+    soloProject(),
+    soloOptions,
+    ai,
+    new AbortController().signal,
+    () => {},
+  );
+  expect(result.project.arrangement?.soloReport).toMatchObject({
+    rounds: 1,
+    selected: 1,
+  });
+  expect(result.advice).toContain("复核未通过");
+});
+it("supports a single paid round", async () => {
+  state.ai = true;
+  const result = await runGeneration(
+    soloProject(),
+    soloOptions,
+    { ...ai, rounds: 1 },
+    new AbortController().signal,
+    () => {},
+  );
+  expect(result.project.arrangement?.soloReport?.rounds).toBe(1);
+});
+it("does not trade away melody evidence for a better scalar score", () => {
+  const m = {
+    score: 90,
+    coverage: 98,
+    jumps: 1,
+    unsupported: 0,
+    breaks: 2,
+    repeated: 1,
+  };
+  expect(betterSolo(m, { ...m, score: 91, coverage: 94 })).toBe(false);
+  expect(betterSolo(m, { ...m, score: 91, breaks: 0 })).toBe(true);
 });

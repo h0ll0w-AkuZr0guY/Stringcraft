@@ -396,3 +396,70 @@ body,
   z-index: 30;
   inset: 0 0 auto;
 }
+.solo-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: baseline;
+  padding: 5px 0;
+}
+.solo-actions details {
+  min-width: 0;
+  overflow: auto;
+}
+.solo-actions summary {
+  cursor: pointer;
+}
+.solo-actions table {
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.solo-actions th,
+.solo-actions td {
+  padding: 5px 9px;
+  border-bottom: 1px solid #ddd;
+}
+.tab-pages svg.score-row {
+  background: white;
+  color: black;
+}
+.tab-pages svg.score-row text,
+.tab-pages .score-grip {
+  fill: black;
+  color: black;
+}
+.tab-pages svg.score-row line:not([data-score-playhead]),
+.tab-pages svg.score-row .legato-link path,
+.tab-pages .tab-stroke-arrow {
+  stroke: black;
+}
+.tab-pages .score-row .tab-duration {
+  opacity: 0.65;
+}
+.score-paper .tab-duration {
+  display: none;
+}
+.tab-pages .score-paper-heading,
+.score-paper-heading small,
+.score-paper-footer {
+  color: black;
+}
+.score-paper-heading strong {
+  text-align: center;
+  font:
+    700 26px/1.35 SimSun,
+    serif;
+}
+.score-paper-heading div,
+.score-paper-heading small {
+  text-align: center;
+}
+@media print {
+  .tab-pages .tab-note rect {
+    fill: white;
+  }
+  .tab-pages [data-score-playhead] {
+    display: none;
+  }
+}

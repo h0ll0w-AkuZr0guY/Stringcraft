@@ -1,5 +1,9 @@
 # 发布记录
 
+## 0.2.2-rc.3
+
+[Windows 核心候选包](https://github.com/h0ll0w-AkuZr0guY/Stringcraft/releases/tag/v0.2.2-rc.3) 与 [CPU / CUDA 扩展](MUSIC_RUNTIME.md) 分开提供。Pages 提供常规和专业模式、钢琴与吉他、编配 MP3 和两轮指弹润色。详见 [操作与复现步骤](SOLO_POLISH.md)。本版仍需真人试弹和更多真实素材验证。
+
 ## 0.2.1
 
 - 六线谱支持 A4 分页、调弦和变调夹信息、和弦指型、扫弦方向与延音，桌面可以直接导出 PDF。

@@ -106,12 +106,18 @@ export function arrangementTracks(
   p: MusicProject,
   goal: ArrangementGoal,
   phrasing = false,
+  fallbackLead?: import("../contracts").NoteEvent[],
 ) {
   const instrumental = p.tracks?.find((t) => t.role === "instrumental"),
     vocal = p.tracks?.find((t) => t.role === "vocal"),
     bass = p.tracks?.find((t) => t.role === "bass");
   const lead = goal === "fingerstyle" ? vocal : instrumental;
-  if (instrumental && goal === "fingerstyle" && !lead?.notes.length)
+  if (
+    instrumental &&
+    goal === "fingerstyle" &&
+    !lead?.notes.length &&
+    !fallbackLead?.length
+  )
     throw new Error(
       "人声轨还没有旋律转录，请先分析人声；未使用混音或低音冒充。",
     );
@@ -144,14 +150,20 @@ export function arrangementTracks(
       : evidence;
   return {
     leadInput:
-      goal === "melody" && instrumental && p.sourceKind === "audio"
+      fallbackLead ??
+      (goal === "melody" && instrumental && p.sourceKind === "audio"
         ? upperLine(notes)
-        : [...notes, ...backing],
-    notes,
+        : [...notes, ...backing]),
+    notes:
+      fallbackLead && instrumental
+        ? filteredNotes(editorTrackProject(p, instrumental.id))
+        : notes,
     melodyEvidence:
+      fallbackLead ??
       (phrasing && lead?.phraseEvidence?.length
         ? lead.phraseEvidence
-        : extended) ?? (!instrumental ? p.melodyEvidence : undefined),
+        : extended) ??
+      (!instrumental ? p.melodyEvidence : undefined),
     bassEvidence:
       !phrasing || p.sourceKind !== "audio"
         ? undefined

@@ -14,6 +14,7 @@ import {
 } from "react";
 import {
   validateProject,
+  type Arrangement,
   type ArrangementGoal,
   type Difficulty,
   type GuitarNote,
@@ -1136,7 +1137,68 @@ export function useWorkbench() {
       notify(errorMessage(error));
     }
   }
-  async function generate(target: ArrangementGoal = goal, polish = false) {
+  const variation = useRef<{ base: Arrangement; current: Arrangement } | null>(
+    null,
+  );
+  const baseSolo =
+    variation.current?.current === project.arrangement
+      ? variation.current?.base
+      : project.arrangement?.soloReport
+        ? project.arrangement
+        : undefined;
+  async function changeSolo(version: "strum" | "technique" | "base") {
+    const current = projectRef.current;
+    if (
+      !baseSolo ||
+      busy ||
+      abortRef.current ||
+      stale ||
+      current.arrangement?.notes.some((n) => n.locked)
+    )
+      return;
+    const control = new AbortController();
+    abortRef.current = control;
+    stop();
+    setBusy("正在转换弹法");
+    try {
+      const a =
+        version === "base"
+          ? baseSolo
+          : await invoke<Arrangement>(
+              "guitar-standard",
+              "deriveSolo",
+              [baseSolo, version],
+              control.signal,
+            );
+      control.signal.throwIfAborted();
+      if (projectRef.current !== current)
+        throw Error("转换时作品有变化，请重试");
+      commitEdit({ ...current, arrangement: a }, false);
+      variation.current = { base: baseSolo, current: a };
+      setDifficulty(a.difficulty);
+      setGoal(a.goal!);
+      setSelected(null);
+      setView("tab");
+      setGeneration(null);
+      notify(
+        version === "base"
+          ? "已还原日常指弹"
+          : version === "strum"
+            ? "简易扫弦 · 每两拍取主要和弦，留给你唱旋律。"
+            : "进阶技巧 · 保留旋律与节奏，增加同弦连奏。",
+      );
+    } catch (e) {
+      notify(errorMessage(e));
+    } finally {
+      abortRef.current = null;
+      setBusy("");
+    }
+  }
+  async function generate(
+    target: ArrangementGoal = goal,
+    polish = false,
+    localOnly = false,
+  ) {
     if (generationLock.current || abortRef.current || busy) return;
     generationLock.current = true;
     stop();
@@ -1164,12 +1226,10 @@ export function useWorkbench() {
       const vocal = current.tracks?.find((t) => t.role === "vocal");
       if (polish) {
         if (
-          !vocal?.asset ||
-          !current.tracks?.some((t) => t.role === "instrumental" && t.asset)
+          !current.notes.length &&
+          !current.tracks?.some((t) => t.notes.length)
         )
-          throw new GenerationError(
-            "AI 润色需要人声和伴奏，请先用本地伴奏增强分析整曲。",
-          );
+          throw new GenerationError("请先导入或识别整曲。");
         if (
           difficulty !== "normal" ||
           transpose !== 0 ||
@@ -1184,7 +1244,7 @@ export function useWorkbench() {
         if (
           current.arrangement?.notes.some((n) => n.locked) ||
           current.notes.some((n) => n.locked) ||
-          current.tracks.some((t) => t.notes.some((n) => n.locked))
+          current.tracks?.some((t) => t.notes.some((n) => n.locked))
         )
           throw new GenerationError("当前项目有锁定音符，已保留原谱。");
       }
@@ -1193,7 +1253,7 @@ export function useWorkbench() {
         vocal?.asset &&
         (!vocal.analysisRevision ||
           (polish &&
-            (!vocal.soloLine ||
+            (!vocal.soloLine?.levels ||
               vocal.soloLine.bpm !== current.bpm ||
               vocal.soloLine.pickup !== (current.score?.pickupBeats ?? 0))) ||
           (profile === "phrasing" && !vocal.phraseEvidence))
@@ -1206,7 +1266,10 @@ export function useWorkbench() {
         const revised = await analyzeVocalTrack(control.signal, polish);
         current = revised;
       }
-      timeout = setTimeout(() => control.abort("timeout"), 120000);
+      timeout = setTimeout(
+        () => control.abort("timeout"),
+        polish ? 150000 : 120000,
+      );
       await new Promise<void>((resolve) =>
         requestAnimationFrame(() => resolve()),
       );
@@ -1225,7 +1288,7 @@ export function useWorkbench() {
           polish,
           profile,
         },
-        ai,
+        localOnly ? { ...ai, key: "" } : ai,
         control.signal,
         (phase) => {
           update({ phase, message: phase + "…" });
@@ -1260,7 +1323,7 @@ export function useWorkbench() {
       const timedOut = control.signal.reason === "timeout";
       const cancelled = control.signal.aborted && !timedOut;
       const message = timedOut
-        ? "生成超过 120 秒，已停止。已有谱面已保留，可缩短片段后重试。"
+        ? "生成超时，已停止。已有谱面已保留，可缩短片段后重试。"
         : cancelled
           ? "已取消生成，已有谱面已保留。"
           : errorMessage(error);
@@ -1899,7 +1962,7 @@ export function useWorkbench() {
   }
   async function exportAs(format: string) {
     try {
-      if (format === "wav") {
+      if (format === "wav" || format === "mp3") {
         const expected = (await catalog()).find(
           (m) => m.id === "guitar-samples",
         );
@@ -1921,7 +1984,42 @@ export function useWorkbench() {
               `正在渲染 WAV · ${Math.round(processed)} / ${Math.round(total)} 秒`,
             ),
         );
-        download(r.data, "audio/wav", project.name + ".wav");
+        if (format === "mp3") {
+          setBusy("正在编码 MP3");
+          const worker = new Worker(
+            new URL("../workers/mp3.worker.ts", import.meta.url),
+            { type: "module" },
+          );
+          try {
+            const mp3 = await new Promise<Blob>((resolve, reject) => {
+              worker.onmessage = (e) => resolve(e.data);
+              worker.onerror = () =>
+                reject(Error("MP3 编码失败，请改用 WAV。"));
+              worker.postMessage(
+                {
+                  data: r.data,
+                  start: Math.max(
+                    0,
+                    notes.reduce((a, n) => Math.min(a, n.start), Infinity) -
+                      0.022,
+                  ),
+                },
+                [r.data],
+              );
+            });
+            const title =
+              project.arrangement?.goal === "accompaniment"
+                ? "伴奏"
+                : project.arrangement?.goal === "melody"
+                  ? "单线"
+                  : difficulty === "hard"
+                    ? "进阶指弹"
+                    : "指弹";
+            download(mp3, "audio/mpeg", project.name + "-" + title + ".mp3");
+          } finally {
+            worker.terminate();
+          }
+        } else download(r.data, "audio/wav", project.name + ".wav");
         if (r.fallback) notify(`已导出；${r.fallback} 个音符使用合成音回退。`);
       } else {
         const plugin = await load("standard-exporters"),
@@ -2235,6 +2333,8 @@ export function useWorkbench() {
     selectFile,
     analyze,
     generate,
+    changeSolo,
+    baseSolo,
     useDemo,
     play,
     updateNote,

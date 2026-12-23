@@ -47,11 +47,13 @@ export function finishSolo(
     throw Error("无效的乐句网格");
   const beat = (n: { step: number }) => offset + n.step / div;
   const snap = (b: number) => offset + Math.round((b - offset) * 2) / 2;
-  const grips = old.grips.map((g) => ({
-    ...g,
-    beat: snap(g.beat),
-    endBeat: snap(g.endBeat),
-  }));
+  const grips = old.grips
+    .map((g) => ({
+      ...g,
+      beat: Math.max(0, snap(g.beat)),
+      endBeat: Math.min(score.durationBeats, snap(g.endBeat)),
+    }))
+    .filter((g) => g.endBeat > g.beat + 0.001);
   if (config.dropLastGrip) grips.pop();
   let finalSource: string | undefined;
   if (config.cadence) {
@@ -76,7 +78,8 @@ export function finishSolo(
     picked &&
     a.capo === 0 &&
     Math.abs(picked.bpm - p.bpm) < 1 &&
-    picked.bars * 4 <= f.line[0]?.step / div + 1
+    picked.bars * 4 <=
+      (f.line.find((n) => !n.instrumental)?.step ?? Infinity) / div + 1
   ) {
     try {
       intro = pickedOpening(picked, "Intro").arrangement
@@ -133,7 +136,12 @@ export function finishSolo(
       n.power < 0.64
     )
       continue;
-    if (!key.includes(n.midi % 12) && short) {
+    if (
+      !key.includes(n.midi % 12) &&
+      short &&
+      !n.instrumental &&
+      !(config.phrasing === "articulate" && n.power > 0.45)
+    ) {
       if (next && next.step === n.end && Math.abs(n.midi - next.midi) === 1)
         n.midi = next.midi;
       else if (near && Math.abs(n.midi - prev.midi) === 1) n.midi = prev.midi;
@@ -147,7 +155,12 @@ export function finishSolo(
       Math.abs(next.midi - prev.midi) <= 4
     )
       n.midi += Math.sign(prev.midi - n.midi) * 12;
-    if (near && prev.midi === n.midi && n.step - prev.step < 2) {
+    if (
+      near &&
+      prev.midi === n.midi &&
+      n.step - prev.step < 2 &&
+      !(n.instrumental && n.power > 0.68)
+    ) {
       prev.end = n.end;
       continue;
     }
@@ -157,6 +170,7 @@ export function finishSolo(
   // A simultaneous competing high and low voice can generate a spurious jump.
   // Select a measured connector if the same rhythmic position supports it.
   for (let j = 1; j < cells.length - 1; j++) {
+    if (cells[j].instrumental) continue;
     const n = cells[j],
       prev = cells[j - 1],
       next = cells[j + 1];
@@ -246,11 +260,24 @@ export function finishSolo(
     }
   }
   cells.sort((a, b) => a.step - b.step);
+  if (config.phrasing === "hold") {
+    for (let i = cells.length - 1; i > 0; i--) {
+      const n = cells[i],
+        prev = cells[i - 1];
+      if (
+        n.step - prev.step <= 1.5 * div &&
+        n.step - prev.end <= div &&
+        Math.abs(n.midi - prev.midi) <= 7
+      ) {
+        prev.end = n.step;
+      }
+    }
+  }
   f.line = cells;
   if (!cells.length) throw Error("没有可用的旋律，原项目未修改");
   const plan = flowSolo(f, grips, a.capo, p.bpm, p.duration / unit, opening);
   a.performance = plan;
-  score.pickupBeats = offset;
+  score.pickupBeats = offset % 4 || undefined;
   score.events = plan.actions
     .filter((n) => n.role === "melody")
     .map((n) => ({

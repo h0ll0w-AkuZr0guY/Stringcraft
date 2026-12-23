@@ -16,7 +16,8 @@ import {
   invoke,
   load,
 } from "../plugin-host";
-import { makeMenu, soloControls } from "./solo-advisor";
+import { soloEvidence } from "./solo-evidence";
+import { polishSolo } from "./solo-polish";
 import type { AISettings } from "./advisor";
 import { arrangementRevision } from "./arrangement-revision";
 import { projectHarmony } from "./harmony";
@@ -32,6 +33,8 @@ export type GenerationPhase =
   | "整理音乐与乐句"
   | "寻找可用指型"
   | "等待可选 AI 建议"
+  | "首轮 · 选择调性与乐段"
+  | "复核 · 旋律与连奏"
   | "生成谱面"
   | "校验并保存谱面";
 export type Recovery = "plugins" | "structure" | "upgrade" | "retry" | "melody";
@@ -112,10 +115,23 @@ export async function runGeneration(
       "旧项目需要创建 v2 副本后使用和弦伴奏或指弹，原项目会保留。",
       "upgrade",
     );
+  const evidence = options.polish ? soloEvidence(project) : undefined;
+  if (
+    evidence &&
+    (!evidence.notes.length ||
+      options.goal !== "fingerstyle" ||
+      options.difficulty !== "normal" ||
+      options.transpose !== 0 ||
+      project.arrangement?.notes.some((n) => n.locked))
+  )
+    throw new GenerationError(
+      "请确认有旋律证据，并使用未移调的日常指弹。原谱已保留。",
+    );
   const routed = arrangementTracks(
     project,
     options.goal ?? "accompaniment",
     options.profile === "phrasing",
+    evidence?.source.instrument ? evidence.notes : undefined,
   );
   const musicalInput = project.tracks?.length
     ? routed.notes
@@ -296,89 +312,18 @@ export async function runGeneration(
     pluginVersions,
   };
   validateProject(next);
-  if (options.polish) {
-    const vocal = project.tracks?.find((t) => t.role === "vocal");
-    const line = vocal?.soloLine;
-    const backing = project.tracks?.find((t) => t.role === "instrumental");
-    if (
-      !line?.line.length ||
-      !backing ||
-      line.bpm !== project.bpm ||
-      line.pickup !== (project.score?.pickupBeats ?? 0) ||
-      options.goal !== "fingerstyle" ||
-      options.difficulty !== "normal" ||
-      options.transpose !== 0 ||
-      project.arrangement?.notes.some((n) => n.locked)
-    )
-      throw new GenerationError(
-        "需要已对齐的人声分轨和未移调的日常指弹。原谱已保留。",
-      );
-    const picked = backing.pickedOpening;
-    const menu = makeMenu(
-      next,
-      line,
-      !!picked &&
-        capo === 0 &&
-        Math.abs(picked.bpm - project.bpm) < 1 &&
-        picked.bars * 4 <= line.line[0].step / line.div + 1,
-    );
-    mark("等待可选 AI 建议");
-    try {
-      const advisor = (await catalog()).find((m) => m.id === "bailian-advisor");
-      if (!advisor) throw Error();
-      await ensureBundledPlugin(advisor);
-      const plugin = await load(advisor.id);
-      signal.throwIfAborted();
-      const choice = await plugin.adviseSolo!(ai, menu, signal);
-      const config = soloControls(next, menu, choice);
-      mark("生成谱面");
-      const polished = await invoke<Arrangement>(
-        "guitar-standard",
-        "finishSolo",
-        [next, line, config],
-        signal,
-      );
-      polished.soloRevision = arrangementRevision(next);
-      const updated = {
-        ...next,
-        arrangement: polished,
-        arrangementDraft: undefined,
+  if (evidence) {
+    if (!arrangement.score?.chords.length)
+      return {
+        project: next,
+        capo,
+        advice: "未找到稳定和弦，保留旋律底稿。请在专业模式补充和弦后再润色。",
       };
-      mark("校验并保存谱面");
-      validateProject(updated);
-      const k = menu.keyPlans[choice.key];
-      const names = [
-        "C",
-        "D♭",
-        "D",
-        "E♭",
-        "E",
-        "F",
-        "F♯",
-        "G",
-        "A♭",
-        "A",
-        "B♭",
-        "B",
-      ];
-      const ending = {
-        keep: "保留收尾",
-        trim: "略去弱尾音",
-        tonic: "回到主和弦",
-      }[menu.endings[choice.ending].mode];
-      advice =
-        "AI 润色完成 · " +
-        names[k.tonic] +
-        (k.shift ? " → " + names[k.finalTonic] : "") +
-        " · " +
-        config.fills!.length +
-        " 段器乐 · " +
-        ending +
-        "。";
-      return { project: updated, capo, advice };
+    try {
+      return await polishSolo(next, evidence, ai, signal, mark);
     } catch {
       signal.throwIfAborted();
-      advice = "AI 润色未通过请求或演奏校验，已使用本地底稿。";
+      advice = "润色未通过演奏校验，已使用本地底稿。";
     }
   }
   return { project: next, capo, advice };

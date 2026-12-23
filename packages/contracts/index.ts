@@ -90,6 +90,7 @@ export interface InstrumentDefinition {
 export interface Arrangement<N extends NoteEvent = GuitarNote> {
   sourceTrackIds?: string[];
   soloRevision?: string;
+  soloReport?: import("./solo").SoloReport;
   profile?: import("./arrangement-draft").ArrangementProfile;
   id: string;
   instrumentId: string;
@@ -228,6 +229,10 @@ export interface MusicPlugin {
   instrument?: InstrumentDefinition;
   extractMelody?: (notes: NoteEvent[]) => NoteEvent[];
   arrange?: (notes: NoteEvent[], options: ArrangeOptions) => Arrangement;
+  deriveSolo?: (
+    base: Arrangement,
+    version: "strum" | "technique",
+  ) => Arrangement;
   finishSolo?: (
     p: MusicProject,
     line: import("./solo").SoloLine,
@@ -268,6 +273,18 @@ export interface MusicPlugin {
     tone: string,
     progress?: (processed: number, total: number) => void,
   ) => Promise<{ data: ArrayBuffer; fallback: number }>;
+  reviewSolo?: (
+    ai: { key: string; endpoint: string; model: string },
+    menu: import("./solo").SoloMenu,
+    previous: import("./solo").SoloChoice,
+    metrics: import("./solo").SoloMetrics,
+    signal: AbortSignal,
+    clip?: string,
+    alternatives?: Record<string, import("./solo").SoloMetrics>,
+  ) => Promise<{
+    choice: import("./solo").SoloChoice;
+    phrasing: "hold" | "articulate" | "retain";
+  }>;
   adviseSolo?: (
     settings: { key: string; endpoint: string; model: string },
     menu: import("./solo").SoloMenu,
@@ -398,6 +415,13 @@ export function validateProject(value: unknown): asserts value is MusicProject {
         throw new Error("轨道音符超出项目");
       if (track.soloLine) {
         const f = track.soloLine;
+        if (
+          f.levels &&
+          (!Array.isArray(f.levels) ||
+            f.levels.length > Math.ceil(p.duration) + 1 ||
+            f.levels.some((v) => !Number.isFinite(v) || v < 0 || v > 1))
+        )
+          throw Error("分轨能量无效");
         if (
           track.role !== "vocal" ||
           !Number.isFinite(f.bpm) ||
@@ -530,6 +554,33 @@ export function validateProject(value: unknown): asserts value is MusicProject {
       throw new Error("音符超出项目时间范围");
   }
   if (p.arrangement) {
+    const report = p.arrangement.soloReport;
+    if (
+      report !== undefined &&
+      (!report ||
+        ![0, 1, 2].includes(report.rounds) ||
+        !Number.isInteger(report.selected) ||
+        report.selected < 0 ||
+        report.selected > report.rounds ||
+        typeof report.audio !== "boolean" ||
+        !Number.isInteger(report.source?.voice) ||
+        !Number.isInteger(report.source?.instrument) ||
+        !Array.isArray(report.metrics) ||
+        report.metrics.length !== report.rounds + 1 ||
+        report.metrics.some(
+          (m) =>
+            !m ||
+            ![
+              m.coverage,
+              m.score,
+              m.repeated,
+              m.unsupported,
+              m.breaks,
+              m.jumps,
+            ].every(Number.isFinite),
+        ))
+    )
+      throw Error("润色报告无效");
     validateNotes(p.arrangement.notes);
     if (
       !["easy", "normal", "hard", "expert"].includes(

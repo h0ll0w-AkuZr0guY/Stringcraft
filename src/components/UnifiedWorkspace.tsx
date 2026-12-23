@@ -40,13 +40,10 @@ export default function UnifiedWorkspace() {
   >("arrange");
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (c.advanced && !pagesEdition) {
+    if (c.advanced) {
       setProfessional(true);
       setSettingsTab("harmony");
       setControls(true);
-    } else if (c.advanced && pagesEdition) {
-      c.setAdvanced(false);
-      c.notify("可改用单线练习，或在桌面版校订和弦。");
     }
   }, [c.advanced]);
   useEffect(() => {
@@ -164,7 +161,7 @@ export default function UnifiedWorkspace() {
           <Upload size={15} />
           上传音频 / MIDI
         </button>
-        {!pagesEdition && (
+        {
           <div className="workspace-mode" role="group" aria-label="界面模式">
             <button
               type="button"
@@ -189,7 +186,7 @@ export default function UnifiedWorkspace() {
               专业模式
             </button>
           </div>
-        )}
+        }
         {professional && !controls && (
           <button
             className="button secondary small"
@@ -234,6 +231,12 @@ export default function UnifiedWorkspace() {
                   <button onClick={() => void c.exportAs("midi")}>
                     编配 MIDI
                   </button>
+                  <button
+                    disabled={!!c.busy}
+                    onClick={() => void c.exportAs("mp3")}
+                  >
+                    编配 MP3
+                  </button>
                   <button onClick={() => void c.exportAs("wav")}>
                     编配 WAV
                   </button>
@@ -261,7 +264,7 @@ export default function UnifiedWorkspace() {
       />
       {!controls && (
         <div className="arrangement-bar">
-          {!pagesEdition && (
+          {
             <label className="instrument-choice">
               乐器
               <select
@@ -278,7 +281,7 @@ export default function UnifiedWorkspace() {
                 <option value="piano">钢琴</option>
               </select>
             </label>
-          )}
+          }
           {instrument === "guitar" ? (
             <ArrangementChoices compact />
           ) : (
@@ -299,21 +302,29 @@ export default function UnifiedWorkspace() {
                 ? "生成吉他编配"
                 : "生成钢琴双手谱"}
           </button>
-          {!pagesEdition &&
-            instrument === "guitar" &&
+          {instrument === "guitar" &&
             c.goal === "fingerstyle" &&
             c.difficulty === "normal" && (
-              <button
-                className="button secondary small"
-                disabled={!c.ready || !!c.busy}
-                title="先生成本地底稿，再发送匿名候选摘要给已配置的模型，可能产生费用"
-                onClick={() => {
-                  if (!c.ai.key.trim()) c.setSettings(true);
-                  else void c.generate("fingerstyle", true);
-                }}
-              >
-                AI 润色
-              </button>
+              <>
+                <button
+                  className="button secondary small"
+                  disabled={!c.ready || !!c.busy}
+                  onClick={() => void c.generate("fingerstyle", true, true)}
+                >
+                  本地润色
+                </button>
+                <button
+                  className="button secondary small"
+                  disabled={!c.ready || !!c.busy}
+                  title="先生成本地底稿，再发送匿名候选摘要给已配置的模型，可能产生费用"
+                  onClick={() => {
+                    if (!c.ai.key.trim()) c.setSettings(true);
+                    else void c.generate("fingerstyle", true);
+                  }}
+                >
+                  AI 润色
+                </button>
+              </>
             )}
         </div>
       )}
@@ -396,6 +407,79 @@ export default function UnifiedWorkspace() {
         )}
       <div className="workspace-feedback">
         <GenerationFeedback result />
+        {instrument === "guitar" &&
+          c.baseSolo?.soloReport &&
+          !c.stale &&
+          !c.project.arrangement?.notes.some((n) => n.locked) && (
+            <div className="solo-actions">
+              <button
+                className="button secondary small"
+                disabled={!!c.busy || c.difficulty === "easy"}
+                onClick={() => void c.changeSolo("strum")}
+              >
+                简易扫弦
+              </button>
+              <button
+                className="button secondary small"
+                disabled={!!c.busy || c.difficulty === "normal"}
+                onClick={() => void c.changeSolo("base")}
+              >
+                日常指弹
+              </button>
+              <button
+                className="button secondary small"
+                disabled={!!c.busy || c.difficulty === "hard"}
+                onClick={() => void c.changeSolo("technique")}
+              >
+                进阶技巧
+              </button>
+              <details>
+                <summary>日常底稿 · 润色对比</summary>
+                <p>
+                  旋律候选来自人声 {c.baseSolo.soloReport.source.voice}{" "}
+                  个，器乐或混音 {c.baseSolo.soloReport.source.instrument}{" "}
+                  个。匹配率仅对照本地候选，无法代表原曲准确率。
+                  {c.baseSolo.soloReport.audio ? "已听审合成片段。" : ""}
+                </p>
+                <table>
+                  <thead>
+                    <tr>
+                      {[
+                        "版本",
+                        "评分",
+                        "匹配率",
+                        "快重弹",
+                        "无对应重弹",
+                        "大跳",
+                        "断句",
+                      ].map((x) => (
+                        <th key={x}>{x}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {c.baseSolo.soloReport.metrics.map((m, i) => (
+                      <tr key={i}>
+                        <th>
+                          {["本地", "首轮", "复核"][i]}
+                          {c.baseSolo?.soloReport?.selected === i ? " ✓" : ""}
+                        </th>
+                        <td>{m.score}</td>
+                        <td>{m.coverage}%</td>
+                        <td>{m.repeated}</td>
+                        <td>{m.unsupported}</td>
+                        <td>{m.jumps}</td>
+                        <td>{m.breaks}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <small>
+                  本次切换沿用日常底稿，仅保存当前版本。可先导出工程备份。
+                </small>
+              </details>
+            </div>
+          )}
         {c.message.includes("工作台组件需要") && (
           <button
             className="button secondary small"
@@ -567,7 +651,9 @@ export default function UnifiedWorkspace() {
               </button>
             )}
           <p className="track-help">
-            伴奏包含低音、鼓与其他器乐。扫弦与单线练习用器乐，指弹按需分析人声。
+            {c.project.tracks?.length
+              ? "独奏润色按乐句选择人声或器乐主线。"
+              : "浏览器根据混音推断旋律与和弦。需要独立人声与伴奏时，可安装桌面分轨扩展。"}
           </p>
         </aside>
         <div className="workspace-main">
@@ -596,7 +682,7 @@ export default function UnifiedWorkspace() {
             >
               节奏谱
             </button>
-            {!pagesEdition && c.project.piano && (
+            {c.project.piano && (
               <button
                 aria-pressed={c.mode === "piano"}
                 onClick={() => c.setMode("piano")}

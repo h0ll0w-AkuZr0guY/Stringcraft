@@ -26,10 +26,11 @@ const esc = (s) =>
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;");
-const ink = "#112e30",
-  pine = "#136853",
-  muted = "#516866",
-  rust = "#ae4d1c";
+import { rhythmGlyphs } from "../packages/music/tab-rhythm.mjs";
+const ink = "#000",
+  muted = ink,
+  pine = ink,
+  rust = ink;
 const tab = a.performance.actions.map((n) => ({
   ...n,
   step: Math.round((n.beat - offset) * 4),
@@ -98,13 +99,13 @@ function system(row) {
   const left = 48,
     right = 1156,
     span = (right - left) / count,
-    dx = (span - 32) / 16,
+    dx = (span - 46) / 16,
     top = 86,
     dy = 23;
   const x = (k) =>
     left +
     Math.floor((k - bar * 16) / 16) * span +
-    23 +
+    36 +
     (((k % 16) + 16) % 16) * dx;
   const y = (s) => top + (s - 1) * dy;
   const start = bar * 16,
@@ -116,8 +117,8 @@ function system(row) {
       k = b * 16,
       l = left + j * span;
     s +=
-      txt(l, 19, "第 " + num(b) + " 小节", 18, muted, 600, "start") +
-      txt(l + 113, 19, clock(k), 18, muted, 500, "start");
+      txt(l, 22, num(b), 17, ink, 500, "start") +
+      txt(l + 42, 22, clock(k), 15, ink, 400, "start");
     const ch = grips.filter((g) => g.step >= k && g.step < k + 16);
     const carry = grips
       .filter((g) => g.step < k && g.endBeat > offset + k / 4 + 0.001)
@@ -129,28 +130,49 @@ function system(row) {
         size = next && next.step - g.step <= 2 ? 19 : 23;
       s += txt(Math.min(x(g.step), l + span - 33), 49, g.name, size, pine, 700);
     }
-    for (let q = 0; q < 4; q++) {
-      const xx = x(k + 4 * q);
+    const ticks = [
+      ...new Set(
+        ns.filter((n) => n.step >= k && n.step < k + 16).map((n) => n.step),
+      ),
+    ].sort((a, b) => a - b);
+    const cells = ticks.map((t) => ({ beat: (t - k) / 4, x: x(t) }));
+    for (const { x: cx, stem, open, lines, dot } of rhythmGlyphs(cells, 4)) {
+      if (stem) s += rule(cx, 217, cx, 242, ink, 2);
+      if (open)
+        s +=
+          '<ellipse cx="' +
+          (cx - 5) +
+          '" cy="219" rx="5" ry="3" stroke="black" stroke-width="2" fill="white"/>';
+      if (dot) s += '<circle cx="' + (cx + 6) + '" cy="219" r="2.5"/>';
+      for (const t of lines) s += rule(cx, 217 + t.y, t.to, 217 + t.y, ink, 5);
+    }
+    if (!ticks.length) s += box(l + span / 2 - 12, top + dy * 2, 24, 9, ink);
+    for (const n of tab.filter((n) => n.step < k && n.end > k + 0.02)) {
+      const yy = y(n.string);
+      const xx = l + 12;
       s +=
-        rule(xx, top - 7, xx, y(6) + 11, "#9fb4b0", 1.35, "4 5") +
-        txt(xx, 229, q + 1, 18, muted, 600);
-      for (let z = 1; z < 4; z++) {
-        const cx = x(k + 4 * q + z);
-        s += rule(
-          cx,
-          215,
-          cx,
-          z === 2 ? 225 : 220,
-          "#728e87",
-          z === 2 ? 1.7 : 1,
-        );
-      }
+        box(xx - 10, yy - 9, 20, 18, "white") +
+        txt(xx, yy + 5, "(" + n.fret + ")", 15);
+      if (j && n.step >= start)
+        s +=
+          '<path d="M' +
+          (x(n.step) + 8) +
+          " " +
+          (yy + 7) +
+          " Q" +
+          (x(n.step) + xx) / 2 +
+          " " +
+          (yy + 20) +
+          " " +
+          (xx - 9) +
+          " " +
+          (yy + 7) +
+          '" stroke="black" fill="none" stroke-width="1.7"/>';
     }
   }
-  for (let j = 1; j <= 6; j++)
-    s +=
-      txt(20, y(j) + 6, "eBGDAE"[j - 1], 18, muted, 600) +
-      rule(left, y(j), right, y(j), "#6a817b", 1.2);
+  for (let j = 1; j <= 6; j++) s += rule(left, y(j), right, y(j), ink, 1.15);
+  for (const [j, t] of [..."TAB"].entries())
+    s += txt(23, 122 + j * 29, t, 28, ink, 700);
   for (let j = 0; j <= count; j++)
     s += rule(
       left + j * span,
@@ -162,20 +184,6 @@ function system(row) {
     );
   if (bar + count > last) s += rule(right - 8, top, right - 8, y(6), ink, 1.6);
   const touched = new Set();
-  for (const n of tab) {
-    if (n.end <= start || n.step >= stop) continue;
-    const xx = n.step < start ? left + 4 : x(n.step) + 11;
-    const end = n.end >= stop ? right - 5 : x(n.end) - 11;
-    if (end - xx > 4)
-      s += rule(
-        xx,
-        y(n.string) + 5,
-        end,
-        y(n.string) + 5,
-        n.role === "melody" ? "#4e9a85" : "#a6bcb4",
-        3,
-      );
-  }
   for (const n of ns) {
     const xx = x(n.step),
       yy = y(n.string);
@@ -185,8 +193,8 @@ function system(row) {
       const lo = y(Math.min(...z.map((m) => m.string))) - 9,
         hi = y(Math.max(...z.map((m) => m.string))) + 9;
       const u = xx - 15;
-      const tip = n.stroke === "up" ? lo : hi,
-        dir = n.stroke === "up" ? 1 : -1;
+      const tip = n.stroke === "up" ? hi : lo,
+        dir = n.stroke === "up" ? -1 : 1;
       s +=
         rule(u, lo, u, hi, rust, 2.6) +
         `<path d="M${u - 5} ${tip + dir * 10} L${u + 5} ${tip + dir * 10} L${u} ${tip} Z" fill="${rust}"/>`;
@@ -206,21 +214,20 @@ function system(row) {
     }
     const melody = n.role === "melody";
     s +=
-      box(xx - 10, yy - 10, 20, 21, melody ? "#e9f4ef" : "white") +
-      txt(xx, yy + 7, n.fret, 22, melody ? pine : ink, 700);
-    if (melody)
-      s += txt(
+      box(xx - 10, yy - 10, 20, 20, "white") +
+      txt(
         xx,
-        256,
-        (n.finger || "–") + (n.from ? "·" : n.rightFinger),
-        18,
-        muted,
-        600,
+        yy + 7,
+        n.kind === "dead" ? "×" : n.fret,
+        23,
+        ink,
+        melody ? 700 : 500,
       );
+    if (melody && (n.from || n.step % 4 === 0))
+      s += txt(xx, 267, (n.finger || "0") + (n.from ? "" : n.rightFinger), 17);
     printed.add(n.id);
   }
-  s += txt(20, 229, "拍", 16, muted) + txt(20, 256, "指", 16, muted);
-  return `<svg viewBox="0 0 1168 268" xmlns="http://www.w3.org/2000/svg">${s}</svg>`;
+  return `<svg viewBox="0 0 1168 274" xmlns="http://www.w3.org/2000/svg">${s}</svg>`;
 }
 const rows = Math.ceil((last - first + 1) / 2),
   pages = Math.ceil(rows / 5);
@@ -228,19 +235,25 @@ let body = "";
 for (let k = 0; k < pages; k++) {
   const lo = Math.ceil((rows * k) / pages),
     hi = Math.ceil((rows * (k + 1)) / pages);
-  body += `<section><header><div><b>${esc(p.name)}</b>　吉他指弹</div><span>弦作　 STRINGCRAFT　 /　 ${k + 1} of ${pages}</span></header>
- <aside>4/4　 ♩ = ${Number(bpm.toFixed(2))}　　 变调夹　${a.capo ? a.capo + " 品" : "不夹"}　　 标准调弦　⑥ E A D G B E ①　　和弦与品位均相对变调夹</aside>
+  const label =
+    a.difficulty === "easy"
+      ? "简易扫弦"
+      : a.difficulty === "hard"
+        ? "进阶技巧"
+        : "日常指弹";
+  body += `<section><header>${esc(p.name)} · ${label}</header>
+ <aside>4/4　♩ = ${Number(bpm.toFixed(1))}　　 Capo ${a.capo}　　 标准调弦　⑥ E A D G B E ①　　 和弦与品位相对变调夹</aside>
  <article>${Array.from({ length: hi - lo }, (_, j) => system(lo + j)).join("")}</article>
- <footer><strong>读谱</strong>　浅绿为旋律，短线表示延音，箭头表示扫弦，H 击弦，P 勾弦。括号内和弦沿用前一小节。<br><strong>指法</strong>　指法行只标旋律。左手 1 至 4 指，– 为空弦。右手 p 拇、i 食、m 中、a 无名指，· 不重拨。<br><strong>时间</strong>　按音频进度标记。首小节从首个发声音符起听，扫弦按同一拍位合并显示。</footer></section>`;
+ <footer>↑ 下扫　↓ 上扫　( ) 延音　H 击弦　P 勾弦　S 滑音　下方为起音节奏与指法提示　　${k + 1} / ${pages}</footer></section>`;
 }
 if (printed.size !== a.notes.length) throw Error("分页遗漏音符");
-const html = `<!DOCTYPE html><html lang="zh"><meta charset="utf-8"><title>${esc(p.name)} · 吉他指弹</title><style>
- @page{size:A4;margin:0}*{box-sizing:border-box}body{margin:0;color:#132e2e;font:13px/1.5 'Microsoft YaHei UI','Microsoft YaHei',sans-serif;print-color-adjust:exact}
+const html = `<!DOCTYPE html><html lang="zh"><meta charset="utf-8"><title>${esc(p.name)} · 吉他谱</title><style>
+ @page{size:A4;margin:0}*{box-sizing:border-box}body{margin:0;color:black;font:13px/1.5 'Microsoft YaHei',sans-serif;print-color-adjust:exact}
  section{width:210mm;height:296mm;padding:10mm 12mm 9mm;break-after:page;position:relative}section:last-child{break-after:auto}
- header{display:flex;justify-content:space-between;align-items:baseline;border-top:3px solid #226955;padding:6px 0 4px;color:#226955}b{font-size:24px;color:#113e31}span{font: bold 12px Arial;letter-spacing:1.3px}
- aside{font-size:13px;background:#f0f5f1;color:#233d38;padding:6px 10px}
- article{margin:3mm 0 0}svg{display:block;width:100%;margin-top:2mm;padding-bottom:1.6mm;border-bottom:1px solid #d4dfda;font-family:Arial,'Microsoft YaHei UI',sans-serif}
- footer{position:absolute;bottom:8mm;left:12mm;right:12mm;color:#47625c;font-size:12px;line-height:1.65}strong{color:#15624c}
+ header{text-align:center;font:bold 26px/1.6 SimSun,serif}
+ aside{font-size:13px;text-align:center;padding:4px 0}
+ article{margin:2mm 0 0}svg{display:block;width:100%;margin-top:5mm;font-family:Arial,'Microsoft YaHei UI',sans-serif}
+ footer{position:absolute;bottom:8mm;left:12mm;right:12mm;text-align:center;font-size:12px}
  </style>${body}</html>`;
 const browser = await chromium.launch(
   process.env.PLAYWRIGHT_CHANNEL
