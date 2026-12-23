@@ -105,8 +105,8 @@ subprocess.run(
     [
         "dotnet", "publish", str(ROOT / "desktop/Stringcraft.Desktop.csproj"),
         "-c", "Release", "-r", "win-x64", "--self-contained", "true",
-        f"-p:PublishSingleFile={'false' if workspace else 'true'}",
-        f"-p:IncludeNativeLibrariesForSelfExtract={'false' if workspace else 'true'}",
+        f"-p:PublishSingleFile={'false' if args.stage_app else 'true'}",
+        f"-p:IncludeNativeLibrariesForSelfExtract={'false' if args.stage_app else 'true'}",
         "-p:EnableSingleFileAnalyzer=false",
         "-p:DebugType=none", "-p:DebugSymbols=false",
         "-p:RestoreLockedMode=true",
@@ -118,7 +118,7 @@ subprocess.run(
 internal = bundle / "_internal"
 internal.mkdir()
 shutil.move(str(stage / "StringcraftService"), str(internal / "service"))
-if not workspace:
+if not args.stage_app:
     for item in bundle.iterdir():
         if item.name not in ("Stringcraft.exe", "_internal"):
             shutil.move(str(item), str(internal / item.name))

@@ -1323,7 +1323,7 @@ export function useWorkbench() {
       const timedOut = control.signal.reason === "timeout";
       const cancelled = control.signal.aborted && !timedOut;
       const message = timedOut
-        ? "生成超时，已停止。已有谱面已保留，可缩短片段后重试。"
+        ? `生成超过 ${polish ? 150 : 120} 秒，已停止。已有谱面已保留，可缩短片段后重试。`
         : cancelled
           ? "已取消生成，已有谱面已保留。"
           : errorMessage(error);
