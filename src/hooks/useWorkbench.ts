@@ -144,6 +144,7 @@ export function useWorkbench() {
       ? "guitar"
       : "editor",
   );
+  const [protectedAttacks, setProtectedAttacks] = useState(new Set<string>());
   const [cleanAttacks, setCleanAttacks] = useState(true);
   const [difficulty, setDifficulty] = useState<Difficulty>("normal"),
     [goal, setGoal] = useState<ArrangementGoal>("accompaniment"),
@@ -270,6 +271,7 @@ export function useWorkbench() {
   };
   useEffect(() => {
     setGeneration(null);
+    setProtectedAttacks(new Set());
     setAdvanced(false);
     setInspectorOpen(false);
     const showTab =
@@ -1288,6 +1290,7 @@ export function useWorkbench() {
       );
       control.signal.throwIfAborted();
       let ignored = 0;
+      const rows: import("../../packages/music/lead-cleanup").LeadReview[] = [];
       const original =
         current.audioReference?.kind === "original" &&
         current.audioReference.sha256.toLowerCase() ===
@@ -1316,6 +1319,10 @@ export function useWorkbench() {
         },
         {
           enabled: cleanAttacks,
+          protectedIds: protectedAttacks,
+          onReview: (entry) => {
+            if (entry.reason !== "resonant") rows.push(entry);
+          },
           audio: original,
           offset: current.audioReference?.offsetSeconds ?? current.sourceOffset,
           onFiltered: (count) => {
@@ -1339,10 +1346,17 @@ export function useWorkbench() {
         status: "success",
         endedAt: Date.now(),
         count: result.project.arrangement!.notes.length,
+        review: rows.length
+          ? {
+              arrangementId: result.project.arrangement!.id,
+              audio: !!original,
+              rows: rows.sort((a, b) => a.start - b.start),
+            }
+          : undefined,
         message:
           (polish ? result.advice + " " : "") +
           `编配完成：${result.project.arrangement!.notes.length} 个发声事件，可直接试听。` +
-          (ignored ? ` 旋律跳过 ${ignored} 个疑似敲击或跳音候选。` : ""),
+          (ignored ? ` 旋律跳过 ${ignored} 个可疑候选。` : ""),
       });
       if (!pagesEdition)
         notify(
@@ -2275,6 +2289,8 @@ export function useWorkbench() {
     difficulty,
     cleanAttacks,
     setCleanAttacks,
+    protectedAttacks,
+    setProtectedAttacks,
     setDifficulty,
     profile,
     setProfile,

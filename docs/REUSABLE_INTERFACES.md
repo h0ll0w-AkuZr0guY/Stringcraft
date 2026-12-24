@@ -1,5 +1,11 @@
 # 公共接口手册
 
+### 标准吉他插件 0.6.1
+
+可选的 `MusicPlugin.classifyAttack(features)` 同步读取 `AttackFeatures`，返回 `AttackDecision`。特征不含 PCM、密钥或曲名。旧插件未实现时使用保守筛选。候选分类不构成演奏技法真值。
+
+`LeadCleanup.onReview` 接收源 ID、起音秒数、源 MIDI、理由及处理，`protectedIds` 指定本次不筛的候选。可选的 `SoloLine.excludedIds` 限制间奏补选，器乐单元用 `dampedSeconds` 传递短音时值，用 `reattack` 区分重弹。宿主重新生成这些提示，不信任导入工程中的演奏推断。旧项目无需迁移。
+
 ### 主旋律清理
 
 `runGeneration` 的第六个可选参数为 `LeadCleanup`。仅对录音的指弹和单线目标启用。传入 `enabled: false` 可以旁路；`audio` 为匹配原始文件的解码缓冲区，`offset` 以秒计。省略录音时只检查音符关系。`onFiltered` 反馈该路径筛去的候选数量，不表示成谱音符减少数或识别准确率。此参数仅供当次运行，不写入项目 JSON。

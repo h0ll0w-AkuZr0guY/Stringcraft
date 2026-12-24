@@ -284,9 +284,11 @@ export function recommend(
   })).sort((a, b) => b.score - a.score);
 }
 import { deriveSolo } from "./variants";
+import { classifyAttack } from "./attack-analysis";
 import { finishSolo } from "./finish";
 export default {
   ...guitarPerformancePlugin,
+  classifyAttack,
   finishSolo,
   deriveSolo,
   instrument: guitar,

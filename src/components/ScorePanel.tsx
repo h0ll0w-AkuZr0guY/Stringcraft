@@ -12,6 +12,7 @@ import {
 import { useState } from "react";
 import { type GuitarNote } from "../../packages/contracts";
 import { noteName } from "../../packages/music/demo";
+import LeadReviewPanel from "./LeadReviewPanel";
 import ArrangementDraftPanel from "./ArrangementDraftPanel";
 
 import { violations } from "../../plugins/guitar";
@@ -71,6 +72,7 @@ export default function ScorePanel({
       {professional && (
         <details className="score-analysis">
           <summary>编配依据与声部试听</summary>
+          <LeadReviewPanel />
           <ArrangementDraftPanel />
         </details>
       )}

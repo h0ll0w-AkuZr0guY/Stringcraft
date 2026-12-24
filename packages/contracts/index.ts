@@ -227,6 +227,7 @@ export interface MusicPlugin {
   analyzeTimeline?: (notes: NoteEvent[], duration: number) => HarmonyAnalysis;
   tempoCandidates?: (notes: NoteEvent[]) => { bpm: number; score: number }[];
   instrument?: InstrumentDefinition;
+  classifyAttack?: import("./attacks").AttackClassifier;
   extractMelody?: (notes: NoteEvent[]) => NoteEvent[];
   arrange?: (notes: NoteEvent[], options: ArrangeOptions) => Arrangement;
   deriveSolo?: (

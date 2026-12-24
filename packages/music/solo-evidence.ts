@@ -1,4 +1,9 @@
-import { cleanLead, pitchedTail, type LeadCleanup } from "./lead-cleanup";
+import {
+  cleanLead,
+  pitchedTail,
+  type LeadReview,
+  type LeadCleanup,
+} from "./lead-cleanup";
 import type { Arrangement, MusicProject, NoteEvent } from "../contracts";
 import type { SoloLine, SoloMetrics } from "../contracts/solo";
 import { editorTrackProject } from "./tracks";
@@ -11,8 +16,27 @@ export function soloEvidence(p: MusicProject, cleanup?: LeadCleanup) {
     b = p.tracks?.find((t) => t.role === "instrumental");
   const raw = filteredNotes(b ? editorTrackProject(p, b.id) : p);
   const guarded = p.sourceKind === "audio" && cleanup?.enabled !== false;
+  const decisions = new Map<string, LeadReview>();
+  const omit = new Set<string>();
+  const eligibleIds = new Set(
+    raw
+      .filter(
+        (n) => n.pitch.midi <= 85 && n.duration >= 0.075 && n.score >= 0.34,
+      )
+      .map((n) => n.id),
+  );
   const backing = guarded
-    ? cleanLead(raw, { ...cleanup, onFiltered: undefined })
+    ? cleanLead(raw, {
+        ...cleanup,
+        onFiltered: undefined,
+        onReview: (row) => {
+          if (!eligibleIds.has(row.id)) return;
+          decisions.set(row.id, row);
+          if (row.action === "skip") omit.add(row.id);
+          if (row.action === "skip" || row.reason === "protected")
+            cleanup?.onReview?.(row);
+        },
+      })
     : raw;
   const cache = v?.soloLine;
   const f =
@@ -52,8 +76,18 @@ export function soloEvidence(p: MusicProject, cleanup?: LeadCleanup) {
     bucket.push(n);
     slots.set(k, bucket);
   }
-  const line: Cell[] = voice.map((n) => ({ ...n }));
+  const line: Cell[] = voice.map(
+    ({ step, end, midi, power, instrumental }) => ({
+      step,
+      end,
+      midi,
+      power,
+      instrumental,
+    }),
+  );
   const detected = new Map<Cell, NoteEvent>();
+  const reattacks: { cell: Cell; note: NoteEvent }[] = [];
+  const tails = new Map<Cell, { end: number; note: NoteEvent }[]>();
   let last: Cell | undefined;
   for (const [step, notes] of [...slots].sort((a, b) => a[0] - b[0])) {
     // Leave phrase boundaries clear. Long exposed sections with reliable vocal
@@ -80,6 +114,23 @@ export function soloEvidence(p: MusicProject, cleanup?: LeadCleanup) {
       );
     };
     const note = notes.sort((a, b) => rank(b) - rank(a))[0];
+    const decision = decisions.get(note.id);
+    const damped = decision?.reason === "damped";
+    const protectedNote =
+      guarded &&
+      (note.locked ||
+        note.source !== "detected" ||
+        cleanup?.protectedIds?.has(note.id));
+    const held = last && detected.get(last);
+    const repeated =
+      guarded &&
+      !!cleanup?.classify &&
+      last?.midi === note.pitch.midi &&
+      held &&
+      held.pitch.midi === note.pitch.midi &&
+      !protectedNote;
+    const onset = repeated ? pitchedTail(note, cleanup) : undefined;
+    const durationSteps = Math.max(1, Math.round((note.duration / unit) * div));
     if (note.pitch.midi < 53 && notes.length === 1 && note.duration < 0.22)
       continue;
     let midi = note.pitch.midi;
@@ -89,12 +140,45 @@ export function soloEvidence(p: MusicProject, cleanup?: LeadCleanup) {
       continue;
     if (
       last &&
+      !damped &&
+      !last.dampedSeconds &&
+      !protectedNote &&
       last.midi === midi &&
       step - last.step < div &&
       step % div &&
       note.score < 0.68
     ) {
+      if (
+        onset?.freshAttack &&
+        onset.stable &&
+        note.score >= 0.46 &&
+        step - last.step >= div / 2
+      ) {
+        reattacks.push({
+          cell: {
+            step,
+            end: step + durationSteps,
+            reattack: true,
+            midi,
+            power: note.score,
+            instrumental: true,
+          },
+          note,
+        });
+      }
       last.end = Math.max(last.end, step + 1);
+      if (
+        held &&
+        onset?.continuous &&
+        held.start + held.duration >= note.start - 0.025 &&
+        held.source === "detected" &&
+        !held.locked &&
+        !cleanup?.protectedIds?.has(held.id)
+      ) {
+        const fragments = tails.get(last) ?? [];
+        fragments.push({ end: step + durationSteps, note });
+        tails.set(last, fragments);
+      }
       continue;
     }
     if (last && step - last.step < div / 2 && note.score < 0.68) continue;
@@ -102,9 +186,13 @@ export function soloEvidence(p: MusicProject, cleanup?: LeadCleanup) {
       step,
       midi,
       power: note.score,
-      end: step + Math.max(1, Math.round((note.duration / unit) * div)),
+      end: step + durationSteps,
+      ...(damped ? { dampedSeconds: note.duration } : {}),
+      ...(onset?.freshAttack ? { reattack: true } : {}),
       instrumental: true,
     };
+    if (decision && decision.reason !== "protected")
+      cleanup?.onReview?.(decision);
     line.push(last);
     detected.set(last, note);
   }
@@ -122,6 +210,8 @@ export function soloEvidence(p: MusicProject, cleanup?: LeadCleanup) {
         !n ||
         n.source !== "detected" ||
         n.locked ||
+        cleanup?.protectedIds?.has(n.id) ||
+        ["damped", "transition"].includes(decisions.get(n.id)?.reason ?? "") ||
         !prev.instrumental ||
         !next.instrumental
       )
@@ -138,22 +228,61 @@ export function soloEvidence(p: MusicProject, cleanup?: LeadCleanup) {
         n.score < 0.5 &&
         n.duration <= 0.19 &&
         cell.end - cell.step <= 1;
-      if (bassFold || (knock && !pitchedTail(n, cleanup ?? {})?.stable))
+      const tail = knock ? pitchedTail(n, cleanup ?? {}) : undefined;
+      if (knock && tail?.pitchedHead && !tail.stable) {
+        cell.dampedSeconds = n.duration;
+        cleanup?.onReview?.({
+          id: n.id,
+          midi: n.pitch.midi,
+          start: n.start,
+          action: "retain",
+          reason: "shortTone",
+        });
+      }
+      if (bassFold || (knock && !tail?.stable && !tail?.pitchedHead)) {
         skip.add(cell);
+        omit.add(n.id);
+        cleanup?.onReview?.({
+          id: n.id,
+          midi: n.pitch.midi,
+          start: n.start,
+          action: "skip",
+          reason: bassFold ? "octave" : "spike",
+        });
+      }
     }
     for (let i = line.length - 1; i >= 0; i--)
       if (skip.has(line[i])) line.splice(i, 1);
-    if (cleanup?.onFiltered) {
-      const retained = new Set(backing);
-      const eligible = raw.filter(
-        (n) =>
-          !retained.has(n) &&
-          n.pitch.midi <= 85 &&
-          n.duration >= 0.075 &&
-          n.score >= 0.34,
-      );
-      cleanup.onFiltered(eligible.length + skip.size);
+    // A new attack can fill a gap, never displace a subsequent pitch.
+    for (const { cell, note } of reattacks) {
+      if (line.some((x) => Math.abs(x.step - cell.step) < div / 2)) continue;
+      line.push(cell);
+      cleanup?.onReview?.({
+        id: note.id,
+        midi: cell.midi,
+        start: note.start,
+        action: "retain",
+        reason: "reattack",
+      });
     }
+    if (reattacks.length) line.sort((a, b) => a.step - b.step);
+    // Extend only after choosing the entire contour. A tail must never
+    // affect the rank or admission of an unrelated later note.
+    for (const [i, cell] of line.entries()) {
+      for (const { end, note } of tails.get(cell) ?? []) {
+        const until = Math.min(end, line[i + 1]?.step ?? Infinity);
+        if (until <= cell.end) continue;
+        cell.end = until;
+        cleanup?.onReview?.({
+          id: note.id,
+          midi: note.pitch.midi,
+          start: note.start,
+          action: "join",
+          reason: "sustain",
+        });
+      }
+    }
+    cleanup?.onFiltered?.(omit.size);
   }
   for (let i = 1; i < line.length; i++)
     line[i - 1].end = Math.min(line[i - 1].end, line[i].step);
@@ -171,7 +300,12 @@ export function soloEvidence(p: MusicProject, cleanup?: LeadCleanup) {
     source: "detected",
   }));
   return {
-    line: { offset, div, line },
+    line: {
+      offset,
+      div,
+      line,
+      ...(omit.size ? { excludedIds: [...omit] } : {}),
+    },
     notes,
     backing,
     source: { voice: voice.length, instrument: line.length - voice.length },

@@ -212,19 +212,28 @@ test("Pages reads a desktop track without asking the desktop to pin or reanalyse
         id: "backing",
         role: "instrumental",
         name: "伴奏",
-        notes: project.notes,
+        notes: [
+          ...project.notes,
+          {
+            id: "weak-overtone",
+            pitch: { midi: 83 },
+            start: 0.02,
+            duration: 0.11,
+            source: "detected",
+            score: 0.36,
+            velocity: 0.5,
+          },
+        ],
         asset,
       },
     ],
   };
   await page.goto("./");
-  await page
-    .getByTestId("project-import")
-    .setInputFiles({
-      name: "desktop.json",
-      mimeType: "application/json",
-      buffer: Buffer.from(JSON.stringify(imported)),
-    });
+  await page.getByTestId("project-import").setInputFiles({
+    name: "desktop.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(imported)),
+  });
   await expect(page.getByRole("status")).toContainText("已载入工程音符");
   await page
     .getByLabel("编配目标", { exact: true })
@@ -241,5 +250,20 @@ test("Pages reads a desktop track without asking the desktop to pin or reanalyse
   await expect(page.locator(".workspace-title")).toContainText(
     "已保存在此浏览器",
   );
+  await cleanup.check();
+  await page.getByRole("button", { name: "本地润色", exact: true }).click();
+  await expect(page.getByTestId("generation-result")).toHaveAttribute(
+    "data-status",
+    "success",
+  );
+  await page.getByRole("button", { name: "专业模式", exact: true }).click();
+  await page.getByRole("button", { name: "关闭设置" }).click();
+  await page.locator(".score-analysis > summary").click();
+  const panel = page.getByRole("region", { name: "短音复核" });
+  await expect(panel).toContainText("仅音符关系");
+  await panel.getByRole("button", { name: "定位到 0.02 秒" }).click();
+  await panel.getByRole("checkbox", { name: "下次不筛" }).first().check();
+  await page.getByRole("button", { name: "本地润色", exact: true }).click();
+  await expect(panel).toContainText("已按选择绕过筛选");
   expect(api).toEqual([]);
 });

@@ -9,6 +9,8 @@ export type PitchedCell = {
   midi: number;
   power: number;
   instrumental?: boolean;
+  dampedSeconds?: number;
+  reattack?: boolean;
 };
 export interface PhraseLine {
   offset: number;
@@ -82,9 +84,11 @@ function planLead(
     const delta = next ? (next.step - c.step) / div : Infinity;
     const length = (c.end - c.step) / div;
     const connected = delta - length <= 0.56 && delta <= 2.25;
-    const durationBeats = connected
-      ? delta
-      : Math.min(delta, Math.max(0.78, length + 0.37));
+    const durationBeats = c.dampedSeconds
+      ? Math.min(delta, (c.dampedSeconds * bpm) / 60)
+      : connected
+        ? delta
+        : Math.min(delta, Math.max(0.78, length + 0.37));
     const strong = c.step % div === 0;
     const hammer =
       !!prev &&
@@ -97,6 +101,7 @@ function planLead(
       (!strong || place.f === 0);
     if (
       prev &&
+      !cells[j - 1].dampedSeconds &&
       prev.string !== place.s &&
       Math.abs(at(prev) - beat) < eps &&
       [3, 4, 5, 7, 8, 9, 12].includes(Math.abs(pos(prev) + capo - c.midi)) &&
@@ -124,7 +129,10 @@ function planLead(
           (repeat && !strong ? 0.108 : 0) -
           (place.s === 1 ? 0.034 : 0),
       ),
-      articulation: { releaseSeconds: 0.2, balanceSample: true },
+      articulation: {
+        releaseSeconds: c.dampedSeconds ? 0.045 : 0.2,
+        balanceSample: true,
+      },
     });
   }
   for (const [j, a] of lead.entries()) {

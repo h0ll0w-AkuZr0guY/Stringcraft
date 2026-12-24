@@ -5,6 +5,7 @@ export interface Opening {
   attacks: { step: number; midi: number; strength: number; sourceId: string }[];
 }
 export interface SoloLine {
+  excludedIds?: string[];
   levels?: number[];
 
   offset: number;
@@ -15,6 +16,8 @@ export interface SoloLine {
     midi: number;
     power: number;
     instrumental?: boolean;
+    dampedSeconds?: number;
+    reattack?: boolean;
   }[];
 }
 export interface SoloMetrics {

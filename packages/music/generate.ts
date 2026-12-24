@@ -117,6 +117,15 @@ export async function runGeneration(
       "旧项目需要创建 v2 副本后使用和弦伴奏或指弹，原项目会保留。",
       "upgrade",
     );
+  if (
+    project.sourceKind === "audio" &&
+    options.goal !== "accompaniment" &&
+    cleanup?.enabled !== false
+  ) {
+    const plugin = await load("guitar-standard");
+    signal.throwIfAborted();
+    cleanup = { ...cleanup, classify: plugin.classifyAttack };
+  }
   const evidence = options.polish ? soloEvidence(project, cleanup) : undefined;
   if (
     evidence &&
@@ -187,10 +196,13 @@ export async function runGeneration(
     options.goal === "melody" &&
     cleanup?.enabled !== false
   ) {
+    const decisions: import("./lead-cleanup").LeadReview[] = [];
     const ids = new Set(
-      cleanLead(leadInput, { ...cleanup, onFiltered: undefined }).map(
-        (n) => n.id,
-      ),
+      cleanLead(leadInput, {
+        ...cleanup,
+        onFiltered: undefined,
+        onReview: (r) => decisions.push(r),
+      }).map((n) => n.id),
     );
     const rejected = new Set(
       leadInput.filter((n) => !ids.has(n.id)).map((n) => n.id),
@@ -207,6 +219,14 @@ export async function runGeneration(
       playingLead = take;
       cleanup?.onFiltered?.(melody.length - take.length);
     }
+    const activeIds = new Set(playingLead.map((n) => n.id));
+    const sourceIds = new Set(melody.map((n) => n.id));
+    for (const row of decisions)
+      if (
+        sourceIds.has(row.id) &&
+        (row.action === "skip") !== activeIds.has(row.id)
+      )
+        cleanup?.onReview?.(row);
   }
   const base = projectScore({ ...project, melody });
   mark("分析和弦");

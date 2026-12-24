@@ -23,7 +23,9 @@ async function save(page: Page) {
   const result = JSON.parse(
     await readFile((await (await event).path())!, "utf8"),
   );
-  await page.getByRole("button", { name: "导出", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "导出", exact: true }),
+  ).toHaveAttribute("aria-expanded", "false");
   return result;
 }
 async function load(page: Page, p: unknown) {

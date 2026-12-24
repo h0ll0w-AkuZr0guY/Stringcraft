@@ -794,3 +794,48 @@
     break-inside: avoid;
   }
 }
+
+.lead-review {
+  padding: 10px 14px;
+  font-size: var(--ui-small);
+  background: white;
+  border: 1px solid #dce8df;
+  border-radius: 9px;
+  margin: 8px 0;
+}
+.lead-review header,
+.lead-review-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+.lead-review-row {
+  padding: 5px 0;
+  border-top: 1px solid #e6eee9;
+}
+.lead-review-row .text-button {
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  width: 124px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.lead-review p {
+  color: #4c685d;
+  margin: 6px 0;
+}
+.lead-review-row .inline-check {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.unified-workspace .score-follow-controls label {
+  display: inline-flex;
+  flex-direction: row;
+  gap: 6px;
+  align-items: center;
+}
+.score-analysis:has(.lead-review)[open] {
+  max-height: min(280px, 32vh);
+}

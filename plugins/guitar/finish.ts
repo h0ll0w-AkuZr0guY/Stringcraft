@@ -157,6 +157,9 @@ export function finishSolo(
       n.midi += Math.sign(prev.midi - n.midi) * 12;
     if (
       near &&
+      !n.reattack &&
+      !prev.dampedSeconds &&
+      !n.dampedSeconds &&
       prev.midi === n.midi &&
       n.step - prev.step < 2 &&
       !(n.instrumental && n.power > 0.68)
@@ -198,6 +201,7 @@ export function finishSolo(
   const existing = cells.slice();
   // Exposed instrumental fills from polyphonic notes in the same recording.
   const solos = config.fills ?? [];
+  const excluded = new Set(f.excludedIds);
   for (const [index, [start, stop]] of solos.entries()) {
     const style = config.styles?.[index];
     const dense = style ? style.mode !== "sparse" : config.dense;
@@ -227,6 +231,7 @@ export function finishSolo(
         continue;
       const ns = p.notes.filter(
         (n) =>
+          !excluded.has(n.id) &&
           Math.abs(n.start - t) < 0.095 &&
           n.duration > 0.09 &&
           n.pitch.midi >= 56 &&

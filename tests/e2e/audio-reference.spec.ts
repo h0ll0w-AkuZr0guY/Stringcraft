@@ -95,7 +95,9 @@ async function exported(page: Page) {
   await page
     .getByRole("button", { name: "导出项目 JSON", exact: true })
     .click();
-  await page.getByRole("button", { name: "导出", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "导出", exact: true }),
+  ).toHaveAttribute("aria-expanded", "false");
   if (reopen) await openSettings(page, "识别与分轨");
   return JSON.parse(await readFile((await (await wait).path())!, "utf8"));
 }

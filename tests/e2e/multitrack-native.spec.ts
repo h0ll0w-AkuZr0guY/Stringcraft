@@ -86,6 +86,7 @@ test("local stems, lazy vocal analysis and portable audio survive reimport", asy
   ).toMatch(/^[a-f0-9]{64}$/);
   expect(generated.arrangement.sourceTrackIds).toContain("vocal");
   expect(generated.arrangement.notes.length).toBeGreaterThan(0);
+  await page.getByRole("button", { name: "导出", exact: true }).click();
   pending = page.waitForEvent("download");
   await page
     .getByRole("button", { name: "导出含音频工程", exact: true })

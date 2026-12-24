@@ -1,4 +1,4 @@
-import { type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 export async function openSettings(
   page: Page,
   tab?: "编配" | "识别与分轨" | "节拍与和弦" | "音符与指法",
@@ -37,5 +37,7 @@ export async function exportProject(page: Page) {
   await page
     .getByRole("button", { name: "导出项目 JSON", exact: true })
     .click();
-  await page.getByRole("button", { name: "导出", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "导出", exact: true }),
+  ).toHaveAttribute("aria-expanded", "false");
 }

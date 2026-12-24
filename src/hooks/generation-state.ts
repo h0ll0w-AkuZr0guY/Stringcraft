@@ -12,6 +12,11 @@ export interface GenerationTask {
   endedAt?: number;
   message: string;
   count?: number;
+  review?: {
+    arrangementId: string;
+    audio: boolean;
+    rows: import("../../packages/music/lead-cleanup").LeadReview[];
+  };
   recovery?: Recovery;
   problems?: PluginProblem[];
 }
