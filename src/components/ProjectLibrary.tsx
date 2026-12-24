@@ -6,7 +6,7 @@ import {
   removeProject,
   saveProject,
 } from "../../packages/storage";
-import { nativeHost } from "../edition";
+import { nativeHost, pagesEdition } from "../edition";
 import { useWorkbenchContext } from "../hooks/WorkbenchContext";
 
 const icons = {
@@ -155,7 +155,7 @@ export default function ProjectLibrary() {
           save={apply}
           remove={async () => {
             if (!window.confirm("删除此作品及关联录音？")) return;
-            await removeProject(editing.id);
+            await removeProject(editing.id, !pagesEdition);
             c.clearProjectAudio(editing.id);
             await refresh();
             setEditing(undefined);

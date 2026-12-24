@@ -139,10 +139,12 @@ export function useWorkbench() {
   const previewRevision = useRef(0);
   const [pluginCount, setPluginCount] = useState<number | null>(null);
   const [mode, setMode] = useState<"editor" | "guitar" | "piano">(() =>
-    new URLSearchParams(location.search).get("view") === "guitar"
+    (new URLSearchParams(location.search).get("view") ??
+      (pagesEdition ? "guitar" : "editor")) === "guitar"
       ? "guitar"
       : "editor",
   );
+  const [cleanAttacks, setCleanAttacks] = useState(true);
   const [difficulty, setDifficulty] = useState<Difficulty>("normal"),
     [goal, setGoal] = useState<ArrangementGoal>("accompaniment"),
     [profile, setProfile] =
@@ -270,10 +272,18 @@ export function useWorkbench() {
     setGeneration(null);
     setAdvanced(false);
     setInspectorOpen(false);
+    const showTab =
+      pagesEdition &&
+      (project.sourceKind === "demo" || !!project.arrangement) &&
+      new URLSearchParams(location.search).get("view") !== "editor";
+    if (pagesEdition)
+      setMode(showTab ? "guitar" : project.piano ? "piano" : "editor");
     setActiveTrackId(
-      project.piano && !project.arrangement
-        ? "piano-arrangement"
-        : (project.tracks?.find((t) => t.role === "instrumental")?.id ??
+      showTab
+        ? "arrangement"
+        : project.piano && !project.arrangement
+          ? "piano-arrangement"
+          : (project.tracks?.find((t) => t.role === "instrumental")?.id ??
             "legacy"),
     );
     setSoloTrackId(null);
@@ -285,7 +295,9 @@ export function useWorkbench() {
       ]),
     );
   }, [project.id]);
-  const tracks = projectTracks(project);
+  const tracks = projectTracks(project).filter(
+    (t) => !pagesEdition || !t.asset || t.notes.length > 0,
+  );
   const selectedTrackId = tracks.some((t) => t.id === activeTrackId)
     ? activeTrackId
     : (tracks.find((t) => t.role === "instrumental")?.id ?? "legacy");
@@ -392,7 +404,7 @@ export function useWorkbench() {
       () =>
         saveProject(project)
           .then(async () => {
-            await pinAudioAssets(project);
+            if (!pagesEdition) await pinAudioAssets(project);
             setSaved("已保存在此浏览器");
           })
           .catch(() => setSaved("存储不可用，请导出项目")),
@@ -1250,6 +1262,7 @@ export function useWorkbench() {
       }
       if (
         target === "fingerstyle" &&
+        !pagesEdition &&
         vocal?.asset &&
         (!vocal.analysisRevision ||
           (polish &&
@@ -1274,6 +1287,13 @@ export function useWorkbench() {
         requestAnimationFrame(() => resolve()),
       );
       control.signal.throwIfAborted();
+      let ignored = 0;
+      const original =
+        current.audioReference?.kind === "original" &&
+        current.audioReference.sha256.toLowerCase() ===
+          current.sourceAudioSha256?.toLowerCase()
+          ? sourceBuffer.current.get(audioAssetKey(current))
+          : undefined;
       const result = await runGeneration(
         current,
         {
@@ -1294,6 +1314,14 @@ export function useWorkbench() {
           update({ phase, message: phase + "…" });
           setBusy("正在编配 · " + phase);
         },
+        {
+          enabled: cleanAttacks,
+          audio: original,
+          offset: current.audioReference?.offsetSeconds ?? current.sourceOffset,
+          onFiltered: (count) => {
+            ignored = count;
+          },
+        },
       );
       control.signal.throwIfAborted();
       if (projectRef.current !== current)
@@ -1313,11 +1341,13 @@ export function useWorkbench() {
         count: result.project.arrangement!.notes.length,
         message:
           (polish ? result.advice + " " : "") +
-          `编配完成：${result.project.arrangement!.notes.length} 个发声事件，可直接试听。`,
+          `编配完成：${result.project.arrangement!.notes.length} 个发声事件，可直接试听。` +
+          (ignored ? ` 旋律跳过 ${ignored} 个疑似敲击或跳音候选。` : ""),
       });
-      notify(
-        `编配完成：${target === "accompaniment" ? "和弦伴奏" : target === "fingerstyle" ? "独奏指弹" : "单线练习"}，${result.project.arrangement!.notes.length} 个发声事件。请逐小节核对并试弹。`,
-      );
+      if (!pagesEdition)
+        notify(
+          `编配完成：${target === "accompaniment" ? "和弦伴奏" : target === "fingerstyle" ? "独奏指弹" : "单线练习"}，${result.project.arrangement!.notes.length} 个发声事件。请逐小节核对并试弹。`,
+        );
     } catch (error) {
       if (projectRef.current.id !== current.id) return;
       const timedOut = control.signal.reason === "timeout";
@@ -1617,6 +1647,7 @@ export function useWorkbench() {
   ) {
     stop();
     const sourceStem =
+      pagesEdition ||
       project.audioReference?.kind === "reference" ||
       (project.audioReference &&
         project.audioReference.offsetSeconds !== project.sourceOffset)
@@ -1875,6 +1906,7 @@ export function useWorkbench() {
     if (
       material.length === 1 &&
       material[0].id === "legacy" &&
+      (!pagesEdition || !!sourceUrl) &&
       playbackMode === "audio" &&
       project.audioReference
     ) {
@@ -1887,7 +1919,14 @@ export function useWorkbench() {
       trackPlayback(
         projectRef.current,
         material.map((t) => t.id),
-        { mode: playbackMode, volumes: trackVolumes, tone },
+        {
+          mode:
+            pagesEdition && material.some((t) => t.asset)
+              ? "notes"
+              : playbackMode,
+          volumes: trackVolumes,
+          tone,
+        },
         sourceBuffer.current,
       ),
     );
@@ -2146,9 +2185,13 @@ export function useWorkbench() {
       validateProject(imported);
       if (await openProject(imported, true)) {
         await saveProject(projectRef.current);
-        await pinAudioAssets(projectRef.current);
+        if (!pagesEdition) await pinAudioAssets(projectRef.current);
         setSaved("已保存在此浏览器");
-        notify("项目已载入，音符与编辑记录已保留。");
+        notify(
+          pagesEdition && imported.tracks?.some((t) => t.asset)
+            ? "已载入工程音符。分轨音频留在桌面版，可在专业模式关联原录音。"
+            : "项目已载入，音符与编辑记录已保留。",
+        );
       }
     } catch (error) {
       notify(errorMessage(error));
@@ -2230,6 +2273,8 @@ export function useWorkbench() {
     projects,
     setProjects,
     difficulty,
+    cleanAttacks,
+    setCleanAttacks,
     setDifficulty,
     profile,
     setProfile,

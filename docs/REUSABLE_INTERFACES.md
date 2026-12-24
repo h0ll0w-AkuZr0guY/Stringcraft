@@ -1,5 +1,9 @@
 # 公共接口手册
 
+### 主旋律清理
+
+`runGeneration` 的第六个可选参数为 `LeadCleanup`。仅对录音的指弹和单线目标启用。传入 `enabled: false` 可以旁路；`audio` 为匹配原始文件的解码缓冲区，`offset` 以秒计。省略录音时只检查音符关系。`onFiltered` 反馈该路径筛去的候选数量，不表示成谱音符减少数或识别准确率。此参数仅供当次运行，不写入项目 JSON。
+
 ### 本地分轨 0.5 与乐句输入
 
 `LocalAnalysisResult.pulse` 可缺省或为 null。存在时包含 `bpm`、片段内首小节起点 `downbeat`（秒）和周期相对强度 `strength`（非概率）。只在新建音频项目时初始化速度和弱起，未确认状态保持可编辑。旧工程不迁移。和声的 method 为 `btc25-dual-pulse-v1`，缓存键按流水线版本隔离。

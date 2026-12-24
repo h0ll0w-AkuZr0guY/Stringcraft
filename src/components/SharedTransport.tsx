@@ -56,7 +56,11 @@ export default function SharedTransport({
           c.setMonitorMode(e.target.value as typeof c.monitorMode)
         }
       >
-        <option value="audio">轨道音频</option>
+        <option value="audio">
+          {!c.local && c.project.tracks?.some((t) => t.asset)
+            ? "工程音符"
+            : "轨道音频"}
+        </option>
         <option value="notes">当前轨音符</option>
         {(professional || c.monitorMode === "mix") && (
           <option value="mix">多轨混合</option>

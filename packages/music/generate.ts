@@ -1,3 +1,4 @@
+import { cleanLead, type LeadCleanup } from "./lead-cleanup";
 import {
   soundingEvents,
   validateProject,
@@ -94,6 +95,7 @@ export async function runGeneration(
   ai: AISettings,
   signal: AbortSignal,
   phase: (phase: GenerationPhase) => void,
+  cleanup?: LeadCleanup,
 ) {
   const mark = (value: GenerationPhase) => {
     signal.throwIfAborted();
@@ -115,7 +117,7 @@ export async function runGeneration(
       "旧项目需要创建 v2 副本后使用和弦伴奏或指弹，原项目会保留。",
       "upgrade",
     );
-  const evidence = options.polish ? soloEvidence(project) : undefined;
+  const evidence = options.polish ? soloEvidence(project, cleanup) : undefined;
   if (
     evidence &&
     (!evidence.notes.length ||
@@ -142,12 +144,19 @@ export async function runGeneration(
   const written = project.score
     ? soundingEvents(project.score).filter((n) => n.role === "melody")
     : [];
+  const leadInput = project.tracks?.length ? routed.leadInput : musicalInput;
+  const filteredLead =
+    project.sourceKind === "audio" &&
+    options.goal === "fingerstyle" &&
+    !evidence
+      ? cleanLead(leadInput, cleanup)
+      : leadInput;
   const melodyCandidates =
     project.sourceKind === "audio"
       ? await invoke<NoteEvent[]>(
           "melody-tracker",
           "extractMelody",
-          [project.tracks?.length ? routed.leadInput : musicalInput],
+          [filteredLead],
           signal,
         )
       : undefined;
@@ -170,6 +179,35 @@ export async function runGeneration(
             [musicalInput],
             signal,
           )));
+  // A single-line project may already have a written voice. Only remove
+  // rejected detector IDs for this take. Keep the source score reversible.
+  let playingLead = melody;
+  if (
+    project.sourceKind === "audio" &&
+    options.goal === "melody" &&
+    cleanup?.enabled !== false
+  ) {
+    const ids = new Set(
+      cleanLead(leadInput, { ...cleanup, onFiltered: undefined }).map(
+        (n) => n.id,
+      ),
+    );
+    const rejected = new Set(
+      leadInput.filter((n) => !ids.has(n.id)).map((n) => n.id),
+    );
+    for (const event of project.score?.events ?? []) {
+      if (event.tieFrom) rejected.delete(event.tieFrom);
+      if (event.roleOrigin !== "inferred" || event.tieFrom)
+        rejected.delete(event.id);
+    }
+    const take = melody.filter(
+      (n) => n.source !== "detected" || n.locked || !rejected.has(n.id),
+    );
+    if (take.length && take.length < melody.length) {
+      playingLead = take;
+      cleanup?.onFiltered?.(melody.length - take.length);
+    }
+  }
   const base = projectScore({ ...project, melody });
   mark("分析和弦");
   const harmonyAnalysis =
@@ -227,7 +265,7 @@ export async function runGeneration(
     await invoke<{ capo: number; score: number }[]>(
       "guitar-standard",
       "recommendCapos",
-      [melody, { ...options, score, phrases: draft?.phrases }],
+      [playingLead, { ...options, score, phrases: draft?.phrases }],
       signal,
     )
   ).slice(0, 5);
@@ -268,7 +306,7 @@ export async function runGeneration(
     "guitar-standard",
     "arrange",
     [
-      melody,
+      playingLead,
       {
         ...options,
         capo,

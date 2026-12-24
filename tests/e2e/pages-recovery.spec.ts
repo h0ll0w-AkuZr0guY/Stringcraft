@@ -1,3 +1,4 @@
+import { demoProject } from "../../packages/music/demo";
 import { expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 
@@ -160,4 +161,85 @@ test("Pages can polish without credentials, review twice, switch versions and en
   expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain(
     "mock-only",
   );
+});
+
+test("Pages keeps the score reachable on a narrow phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("./");
+  await expect(page.getByText("插件中心", { exact: true })).toHaveCount(0);
+  await expect(page.locator(".tab-note").first()).toBeVisible();
+  await expect(
+    page.locator('[data-track-id="arrangement"] .track-select'),
+  ).toHaveAttribute("aria-pressed", "true");
+  const toggle = page.locator(".studio-toggle");
+  await toggle.click();
+  await page
+    .getByLabel("编配目标", { exact: true })
+    .first()
+    .selectOption("fingerstyle");
+  await expect(page.getByRole("button", { name: "本地润色" })).toBeVisible();
+  await toggle.click();
+  await expect(page.getByRole("button", { name: "本地润色" })).toBeHidden();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(390);
+});
+
+test("Pages reads a desktop track without asking the desktop to pin or reanalyse stems", async ({
+  page,
+}) => {
+  const api: string[] = [];
+  page.on("request", (req) => {
+    if (new URL(req.url()).pathname.startsWith("/api/v1/")) api.push(req.url());
+  });
+  const project = demoProject();
+  const id = "a".repeat(64);
+  const asset = {
+    id,
+    sha256: id,
+    duration: project.duration,
+    channels: 1,
+    sampleRate: 22050,
+    offsetSeconds: 0,
+  };
+  const imported = {
+    ...project,
+    id: "offline-stem-test",
+    sourceKind: "audio",
+    tracks: [
+      { id: "vocal", role: "vocal", name: "人声", notes: [], asset },
+      {
+        id: "backing",
+        role: "instrumental",
+        name: "伴奏",
+        notes: project.notes,
+        asset,
+      },
+    ],
+  };
+  await page.goto("./");
+  await page
+    .getByTestId("project-import")
+    .setInputFiles({
+      name: "desktop.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(imported)),
+    });
+  await expect(page.getByRole("status")).toContainText("已载入工程音符");
+  await page
+    .getByLabel("编配目标", { exact: true })
+    .first()
+    .selectOption("fingerstyle");
+  const cleanup = page.getByRole("checkbox", { name: "减少打板杂音" });
+  await expect(cleanup).toBeChecked();
+  await cleanup.uncheck();
+  await page.getByRole("button", { name: "本地润色", exact: true }).click();
+  await expect(page.getByTestId("generation-result")).toHaveAttribute(
+    "data-status",
+    "success",
+  );
+  await expect(page.locator(".workspace-title")).toContainText(
+    "已保存在此浏览器",
+  );
+  expect(api).toEqual([]);
 });

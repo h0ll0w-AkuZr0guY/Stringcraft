@@ -19,13 +19,13 @@ export const audioAssetKey = (
     : `audio:${p.id}`;
 export const audioAssetPrefix = (id: string) =>
   `audio-v2:${encodeURIComponent(id)}:`;
-export async function removeProject(id: string) {
+export async function removeProject(id: string, releaseLocal = true) {
   const project = await get<MusicProject>(`project:${id}`);
   const prefix = audioAssetPrefix(id);
   const audio = (await keys()).filter(
     (key) => typeof key === "string" && key.startsWith(prefix),
   );
   await delMany([`project:${id}`, `audio:${id}`, ...audio]);
-  if (project?.tracks?.some((t) => t.asset))
+  if (releaseLocal && project?.tracks?.some((t) => t.asset))
     await releaseAudioAssets(id).catch(() => {});
 }

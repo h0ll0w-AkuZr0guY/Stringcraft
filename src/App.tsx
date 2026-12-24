@@ -190,7 +190,7 @@ function WorkbenchView({
     setPreference("text-size", size);
   }, [size]);
   return (
-    <div className="app-shell" data-page={page}>
+    <div className="app-shell" data-web={pagesEdition} data-page={page}>
       <aside className="sidebar">
         <a
           className="brand"
@@ -235,7 +235,7 @@ function WorkbenchView({
             <Gamepad2 size={19} />
             {pagesEdition ? "键盘试玩" : "键盘练习"}
           </button>
-          {
+          {!pagesEdition && (
             <button
               className={page === "plugins" ? "active" : ""}
               onClick={() => section("plugins")}
@@ -246,70 +246,85 @@ function WorkbenchView({
                 <span className="nav-badge">{controller.pluginCount}</span>
               )}
             </button>
-          }
+          )}
           <a href="docs/index.html" target="_blank" rel="noreferrer">
             <BookOpen size={19} />
             使用与开发文档
             <ArrowUpRight size={14} />
           </a>
         </nav>
-        <div className="sidebar-bottom">
-          <a
-            href="https://github.com/h0ll0w-AkuZr0guY/Stringcraft"
-            target="_blank"
-            rel="noreferrer"
-          >
-            GitHub 开源项目 <ArrowUpRight size={14} />
-          </a>
-          {pagesEdition && (
+        {pagesEdition && (
+          <div className="web-tools">
             <a href="docs/MUSIC_RUNTIME.html" target="_blank" rel="noreferrer">
-              下载桌面版与分轨扩展 <ArrowUpRight size={14} />
+              桌面版 <ArrowUpRight size={15} />
             </a>
-          )}
-          <span className="version">{__APP_VERSION__}</span>
-        </div>
-      </aside>
-      <div className="main-shell">
-        <header className="topbar">
-          <div className="breadcrumb">
-            弦作 <span>/</span>{" "}
-            {page === "workbench"
-              ? "音乐工作台"
-              : page === "projects"
-                ? "我的作品"
-                : page === "practice"
-                  ? "键盘练习"
-                  : "插件中心"}
+            <button
+              type="button"
+              aria-label="全局设置"
+              title="全局设置"
+              onClick={() => setSettings(true)}
+            >
+              <Settings2 size={18} />
+              <span>设置</span>
+            </button>
           </div>
-          <div className="topbar-actions">
-            <span className="local-build">
-              {__APP_VERSION__} · {__BUILD_SHA__}
-            </span>
-            <span className="local-status">
-              <i />
-              本机处理
-            </span>
-            {
-              <button
-                className="icon-button"
-                title="全局设置"
-                aria-label="全局设置"
-                onClick={() => setSettings(true)}
-              >
-                <Settings2 size={19} />
-              </button>
-            }
+        )}
+        {!pagesEdition && (
+          <div className="sidebar-bottom">
             <a
-              className="download-app"
-              href={`${import.meta.env.BASE_URL}docs/LOCAL_TRIAL.html`}
+              href="https://github.com/h0ll0w-AkuZr0guY/Stringcraft"
               target="_blank"
               rel="noreferrer"
             >
-              <BookOpen size={15} />
-              本地试用说明
+              GitHub 开源项目 <ArrowUpRight size={14} />
             </a>
+            <span className="version">{__APP_VERSION__}</span>
           </div>
-        </header>
+        )}
+      </aside>
+      <div className="main-shell">
+        {!pagesEdition && (
+          <header className="topbar">
+            <div className="breadcrumb">
+              弦作 <span>/</span>{" "}
+              {page === "workbench"
+                ? "音乐工作台"
+                : page === "projects"
+                  ? "我的作品"
+                  : page === "practice"
+                    ? "键盘练习"
+                    : "插件中心"}
+            </div>
+            <div className="topbar-actions">
+              <span className="local-build">
+                {__APP_VERSION__} · {__BUILD_SHA__}
+              </span>
+              <span className="local-status">
+                <i />
+                本机处理
+              </span>
+              {
+                <button
+                  className="icon-button"
+                  title="全局设置"
+                  aria-label="全局设置"
+                  onClick={() => setSettings(true)}
+                >
+                  <Settings2 size={19} />
+                </button>
+              }
+              <a
+                className="download-app"
+                href={`${import.meta.env.BASE_URL}docs/LOCAL_TRIAL.html`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                <BookOpen size={15} />
+                本地试用说明
+              </a>
+            </div>
+          </header>
+        )}
         <main className="main-content" data-page={page}>
           {message && (
             <div className="toast" role="status">

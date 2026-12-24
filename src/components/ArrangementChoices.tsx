@@ -80,6 +80,19 @@ export default function ArrangementChoices({
           </select>
         </label>
       )}
+      {c.project.sourceKind === "audio" && c.goal !== "accompaniment" && (
+        <label
+          className="clean-attacks"
+          title="仅影响下次生成。保留原始转录，减少短促敲击被当成高音。"
+        >
+          <input
+            type="checkbox"
+            checked={c.cleanAttacks}
+            onChange={(e) => c.setCleanAttacks(e.target.checked)}
+          />
+          减少打板杂音
+        </label>
+      )}
       <small aria-live="polite">
         {guidance[c.goal][levels.indexOf(c.difficulty)]}
       </small>

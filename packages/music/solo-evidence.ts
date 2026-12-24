@@ -1,3 +1,4 @@
+import { cleanLead, pitchedTail, type LeadCleanup } from "./lead-cleanup";
 import type { Arrangement, MusicProject, NoteEvent } from "../contracts";
 import type { SoloLine, SoloMetrics } from "../contracts/solo";
 import { editorTrackProject } from "./tracks";
@@ -5,10 +6,14 @@ import { filteredNotes } from "./note-edits";
 
 type Cell = SoloLine["line"][number];
 /** Select evidence by musical time, never by file name or song category. */
-export function soloEvidence(p: MusicProject) {
+export function soloEvidence(p: MusicProject, cleanup?: LeadCleanup) {
   const v = p.tracks?.find((t) => t.role === "vocal"),
     b = p.tracks?.find((t) => t.role === "instrumental");
-  const backing = filteredNotes(b ? editorTrackProject(p, b.id) : p);
+  const raw = filteredNotes(b ? editorTrackProject(p, b.id) : p);
+  const guarded = p.sourceKind === "audio" && cleanup?.enabled !== false;
+  const backing = guarded
+    ? cleanLead(raw, { ...cleanup, onFiltered: undefined })
+    : raw;
   const cache = v?.soloLine;
   const f =
     cache && cache.bpm === p.bpm && cache.pickup === (p.score?.pickupBeats ?? 0)
@@ -48,6 +53,7 @@ export function soloEvidence(p: MusicProject) {
     slots.set(k, bucket);
   }
   const line: Cell[] = voice.map((n) => ({ ...n }));
+  const detected = new Map<Cell, NoteEvent>();
   let last: Cell | undefined;
   for (const [step, notes] of [...slots].sort((a, b) => a[0] - b[0])) {
     // Leave phrase boundaries clear. Long exposed sections with reliable vocal
@@ -100,8 +106,55 @@ export function soloEvidence(p: MusicProject) {
       instrumental: true,
     };
     line.push(last);
+    detected.set(last, note);
   }
   line.sort((a, b) => a.step - b.step);
+  // Check the chosen contour before truncating sustained notes. A single bass
+  // note folded up an octave must not interrupt its two low neighbours.
+  if (guarded) {
+    const skip = new Set<Cell>();
+    for (let i = 1; i < line.length - 1; i++) {
+      const prev = line[i - 1],
+        cell = line[i],
+        next = line[i + 1],
+        n = detected.get(cell);
+      if (
+        !n ||
+        n.source !== "detected" ||
+        n.locked ||
+        !prev.instrumental ||
+        !next.instrumental
+      )
+        continue;
+      const left = cell.step - prev.step,
+        right = next.step - cell.step;
+      if (left > div || right > div || Math.abs(prev.midi - next.midi) > 3)
+        continue;
+      const rise = cell.midi - Math.max(prev.midi, next.midi);
+      const bassFold =
+        n.pitch.midi < 50 && rise >= 7 && Math.max(prev.midi, next.midi) <= 54;
+      const knock =
+        rise >= 7 &&
+        n.score < 0.5 &&
+        n.duration <= 0.19 &&
+        cell.end - cell.step <= 1;
+      if (bassFold || (knock && !pitchedTail(n, cleanup ?? {})?.stable))
+        skip.add(cell);
+    }
+    for (let i = line.length - 1; i >= 0; i--)
+      if (skip.has(line[i])) line.splice(i, 1);
+    if (cleanup?.onFiltered) {
+      const retained = new Set(backing);
+      const eligible = raw.filter(
+        (n) =>
+          !retained.has(n) &&
+          n.pitch.midi <= 85 &&
+          n.duration >= 0.075 &&
+          n.score >= 0.34,
+      );
+      cleanup.onFiltered(eligible.length + skip.size);
+    }
+  }
   for (let i = 1; i < line.length; i++)
     line[i - 1].end = Math.min(line[i - 1].end, line[i].step);
   const notes: NoteEvent[] = line.map((n, i) => ({

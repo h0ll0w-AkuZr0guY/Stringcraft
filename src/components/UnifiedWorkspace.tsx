@@ -3,6 +3,10 @@ import AnalysisEngine from "./AnalysisEngine";
 import PianoScore from "./PianoScore";
 import {
   Download,
+  Sliders,
+  Sparkles,
+  WandSparkles,
+  ChevronDown,
   Maximize2,
   Minimize2,
   PanelRight,
@@ -22,10 +26,17 @@ import "./workspace.css";
 
 export default function UnifiedWorkspace() {
   const c = useWorkbenchContext();
+  const [compactOpen, setCompactOpen] = useState(false);
   const desktop = !!nativeHost();
   const [instrument, setInstrument] = useState<"guitar" | "piano">(
     c.mode === "piano" ? "piano" : "guitar",
   );
+  useEffect(() => {
+    if (pagesEdition)
+      setInstrument(
+        c.project.piano && !c.project.arrangement ? "piano" : "guitar",
+      );
+  }, [c.project.id]);
   const [reading, setReading] = useState(false);
   const [paper, setPaper] = useState(false);
   const [zoom, setZoom] = useState(1);
@@ -39,6 +50,22 @@ export default function UnifiedWorkspace() {
     "arrange" | "analysis" | "harmony" | "notes"
   >("arrange");
   const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!exporting) return;
+    const outside = (e: PointerEvent) => {
+      if (!(e.target as Element).closest(".workspace-export"))
+        setExporting(false);
+    };
+    const close = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setExporting(false);
+    };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", close);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("keydown", close);
+    };
+  }, [exporting]);
   useEffect(() => {
     if (c.advanced) {
       setProfessional(true);
@@ -104,288 +131,106 @@ export default function UnifiedWorkspace() {
   const chooseView = (view: "notes" | "tab" | "rhythm") => {
     c.setMode(view === "notes" ? "editor" : "guitar");
     if (view !== "notes") {
+      if (pagesEdition) setInstrument("guitar");
+      if (pagesEdition && c.project.arrangement) c.selectTrack("arrangement");
       c.setView(view);
     }
   };
+  useEffect(() => {
+    if (c.generation) setCompactOpen(false);
+  }, [c.generation?.status]);
+  const studio = pagesEdition && !controls && !reading;
   const togglePlay = () => {
     if (c.transport.snapshot().status !== "paused") c.pause();
     else void c.playTracks();
   };
-  return (
-    <section
-      ref={root}
-      data-professional={professional}
-      data-reading={reading}
-      data-paper={paper}
-      className={`unified-workspace ${c.inspectorOpen ? "inspector-open" : ""} ${c.filtersOpen ? "filters-open" : ""}`}
-      aria-label="多轨音乐工作台"
-      onKeyDown={(e) => {
-        if (
-          e.code === "Space" &&
-          !["INPUT", "SELECT", "TEXTAREA", "BUTTON"].includes(
-            (e.target as HTMLElement).tagName,
-          ) &&
-          !(e.target as HTMLElement).closest('[role="application"]')
-        ) {
-          e.preventDefault();
-          togglePlay();
-        }
-      }}
-    >
-      <header className="workspace-title">
-        <div>
-          <strong>{c.project.name}</strong>
-          <small>
-            {desktop ? c.saved.replace("此浏览器", "本机") : c.saved} ·{" "}
-            {c.project.tracks?.length ? "独立分轨" : "原始 / 导入音乐"}
-          </small>
-        </div>
-        <button
-          className="button secondary small"
-          disabled={
-            !c.ready ||
-            !!c.busy ||
-            (c.localMode === "accompaniment" &&
-              c.engineState?.status === "checking")
-          }
-          onClick={() =>
-            instrument === "piano"
-              ? pianoInput.current?.click()
-              : root.current
-                  ?.querySelector<HTMLInputElement>(
-                    '[data-testid="whole-audio-input"]',
-                  )
-                  ?.click()
-          }
-        >
-          <Upload size={15} />
-          上传音频 / MIDI
-        </button>
-        {
-          <div className="workspace-mode" role="group" aria-label="界面模式">
-            <button
-              type="button"
-              aria-pressed={!professional}
-              onClick={() => {
-                setProfessional(false);
-                setControls(false);
-                c.setInspectorOpen(false);
-                c.setFiltersOpen(false);
-              }}
-            >
-              常规模式
-            </button>
-            <button
-              type="button"
-              aria-pressed={professional}
-              onClick={() => {
-                setProfessional(true);
-                setControls(true);
-              }}
-            >
-              专业模式
-            </button>
-          </div>
-        }
-        {professional && !controls && (
-          <button
-            className="button secondary small"
-            onClick={() => setControls(true)}
-          >
-            <SlidersHorizontal size={15} />
-            编配与分析设置
-          </button>
-        )}
-        <div className="workspace-export">
-          <button
-            className="button secondary small"
-            aria-expanded={exporting}
-            onClick={() => setExporting(!exporting)}
-          >
-            <Download size={15} />
-            导出
-          </button>
-          {exporting && (
-            <div className="export-menu">
-              <button onClick={() => void c.exportAs("project")}>
-                导出项目 JSON
-              </button>
-              <button
-                disabled={!c.local || !!c.busy}
-                onClick={() => void c.exportBundle()}
-              >
-                导出含音频工程
-              </button>
-              {c.project.piano && (
-                <>
-                  <button onClick={() => void c.exportPiano("midi")}>
-                    钢琴 MIDI
-                  </button>
-                  <button onClick={() => void c.exportPiano("musicxml")}>
-                    钢琴 MusicXML
-                  </button>
-                </>
-              )}
-              {c.project.arrangement && (
-                <>
-                  <button onClick={() => void c.exportAs("midi")}>
-                    编配 MIDI
-                  </button>
-                  <button
-                    disabled={!!c.busy}
-                    onClick={() => void c.exportAs("mp3")}
-                  >
-                    编配 MP3
-                  </button>
-                  <button onClick={() => void c.exportAs("wav")}>
-                    编配 WAV
-                  </button>
-                  <button onClick={() => void c.exportAs("musicxml")}>
-                    编配 MusicXML
-                  </button>
-                  <button onClick={printA4Tab}>打印六线谱 PDF</button>
-                </>
-              )}
-            </div>
-          )}
-        </div>
-      </header>
-      <input
-        ref={pianoInput}
-        type="file"
-        className="visually-hidden"
-        accept="audio/*,.mid,.midi,.musicxml,.xml"
-        aria-label="上传钢琴素材"
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          e.target.value = "";
-          if (file) void c.analyzeWhole(file, { soloPiano: true });
-        }}
-      />
-      {!controls && (
-        <div className="arrangement-bar">
-          {
-            <label className="instrument-choice">
-              乐器
-              <select
-                aria-label="乐器"
-                value={instrument}
-                onChange={(e) => {
-                  const target = e.target.value as typeof instrument;
-                  setInstrument(target);
-                  if (target === "piano") c.setMode("piano");
-                  else chooseView("tab");
-                }}
-              >
-                <option value="guitar">吉他</option>
-                <option value="piano">钢琴</option>
-              </select>
-            </label>
-          }
-          {instrument === "guitar" ? (
-            <ArrangementChoices compact />
-          ) : (
-            <p className="piano-input-help">MIDI、MusicXML 或清晰钢琴独奏</p>
-          )}
-          <button
-            className="button accent small"
-            disabled={
-              !c.ready || !!c.busy || !c.tracks.some((t) => t.notes.length)
-            }
-            onClick={() =>
-              void (instrument === "guitar" ? c.generate() : c.generatePiano())
-            }
-          >
-            {c.generation?.status === "running"
-              ? "正在生成，请稍候…"
-              : instrument === "guitar"
-                ? "生成吉他编配"
-                : "生成钢琴双手谱"}
-          </button>
-          {instrument === "guitar" &&
-            c.goal === "fingerstyle" &&
-            c.difficulty === "normal" && (
-              <>
-                <button
-                  className="button secondary small"
-                  disabled={!c.ready || !!c.busy}
-                  onClick={() => void c.generate("fingerstyle", true, true)}
-                >
-                  本地润色
-                </button>
-                <button
-                  className="button secondary small"
-                  disabled={!c.ready || !!c.busy}
-                  title="先生成本地底稿，再发送匿名候选摘要给已配置的模型，可能产生费用"
-                  onClick={() => {
-                    if (!c.ai.key.trim()) c.setSettings(true);
-                    else void c.generate("fingerstyle", true);
-                  }}
-                >
-                  AI 润色
-                </button>
-              </>
-            )}
-        </div>
+  const setup = !controls && (
+    <div className="arrangement-bar">
+      {studio && (
+        <h2>
+          <Sliders size={17} /> 编配设置
+        </h2>
       )}
-      {reading && (
-        <div className="reader-toolbar">
-          <strong>{c.project.name}</strong>
-          <span />
-          <button
-            className="button secondary small"
-            onClick={() => {
-              const width =
-                root.current?.querySelector(".notation-body")?.clientWidth ??
-                794;
-              setZoom(paper ? Math.min(1, (width - 24) / 794) : 1);
-            }}
+      <label className="instrument-choice">
+        乐器
+        <select
+          aria-label="乐器"
+          value={instrument}
+          onChange={(e) => {
+            const target = e.target.value as typeof instrument;
+            setInstrument(target);
+            if (target === "piano") {
+              c.setMode("piano");
+              if (c.project.piano) c.selectTrack("piano-arrangement");
+            } else chooseView("tab");
+          }}
+        >
+          <option value="guitar">吉他</option>
+          <option value="piano">钢琴</option>
+        </select>
+      </label>
+      {instrument === "guitar" ? (
+        <ArrangementChoices compact />
+      ) : (
+        <p className="piano-input-help">MIDI、MusicXML 或清晰钢琴独奏</p>
+      )}
+      {studio && instrument === "guitar" && c.goal === "accompaniment" && (
+        <label className="pattern-choice">
+          伴奏手法
+          <select
+            aria-label="伴奏手法"
+            value={c.pattern}
+            disabled={!!c.busy}
+            onChange={(e) => c.setPattern(e.target.value as typeof c.pattern)}
           >
-            适合宽度
-          </button>
-          {paper && (
+            <option value="auto">按段落安排</option>
+            <option value="strum">扫弦</option>
+            <option value="arpeggio">分解和弦</option>
+          </select>
+        </label>
+      )}
+      <button
+        className="button accent small"
+        disabled={!c.ready || !!c.busy || !c.tracks.some((t) => t.notes.length)}
+        onClick={() =>
+          void (instrument === "guitar" ? c.generate() : c.generatePiano())
+        }
+      >
+        {studio && <WandSparkles size={17} />}
+        {c.generation?.status === "running"
+          ? "正在生成，请稍候…"
+          : instrument === "guitar"
+            ? "生成吉他编配"
+            : "生成钢琴双手谱"}
+      </button>
+      {instrument === "guitar" &&
+        c.goal === "fingerstyle" &&
+        c.difficulty === "normal" && (
+          <>
             <button
               className="button secondary small"
+              disabled={!c.ready || !!c.busy}
+              onClick={() => void c.generate("fingerstyle", true, true)}
+            >
+              本地润色
+            </button>
+            <button
+              className="button secondary small"
+              disabled={!c.ready || !!c.busy}
+              title="先生成本地底稿，再发送匿名候选摘要给已配置的模型，可能产生费用"
               onClick={() => {
-                const box = root.current?.querySelector(".notation-body");
-                setZoom(
-                  Math.max(
-                    0.25,
-                    Math.min(
-                      (box?.clientWidth ?? 794) / 820,
-                      (box?.clientHeight ?? 1122) / 1160,
-                    ),
-                  ),
-                );
+                if (!c.ai.key.trim()) c.setSettings(true);
+                else void c.generate("fingerstyle", true);
               }}
             >
-              适合整页
+              {studio && <Sparkles size={15} />} AI 润色
             </button>
-          )}
-          <button
-            className="button secondary small"
-            aria-pressed={paper}
-            onClick={() => {
-              setPaper(!paper);
-              setZoom(1);
-              if (
-                !paper &&
-                c.mode === "guitar" &&
-                c.project.arrangement?.goal === "fingerstyle"
-              )
-                chooseView("rhythm");
-            }}
-          >
-            A4 预览
-          </button>
-          <button className="button secondary small" onClick={closeReader}>
-            <Minimize2 size={16} />
-            退出全屏
-          </button>
-        </div>
-      )}
-      <SharedTransport professional={professional} />
-      {c.local && !controls && !reading && <AnalysisEngine compact />}
+          </>
+        )}
+    </div>
+  );
+  const feedback = (
+    <>
       {pagesEdition &&
         !reading &&
         !!c.project.timingAnalysis?.candidates.length && (
@@ -507,155 +352,406 @@ export default function UnifiedWorkspace() {
           </div>
         )}
       </div>
-      <div className="workspace-content" hidden={controls}>
-        <aside
-          className={`track-list ${trackDrawer ? "tracks-open" : ""}`}
-          aria-label="工程轨道"
+    </>
+  );
+  const tracks = (
+    <aside
+      className={`track-list ${trackDrawer ? "tracks-open" : ""}`}
+      aria-label="工程轨道"
+    >
+      <header>
+        <strong>轨道</strong>
+        <button className="text-button" onClick={() => setTrackDrawer(false)}>
+          收起
+        </button>
+      </header>
+      {visible.map((t) => (
+        <article
+          key={t.id}
+          className={`track-row ${t.id === c.activeTrackId ? "selected" : ""}`}
+          data-track-id={t.id}
         >
-          <header>
-            <strong>轨道</strong>
+          <button
+            className="track-select"
+            aria-pressed={t.id === c.activeTrackId}
+            onClick={() => {
+              c.selectTrack(t.id);
+              if (t.id === "piano-arrangement") {
+                setInstrument("piano");
+                c.setMode("piano");
+              } else if (!professional && t.role === "arrangement") {
+                setInstrument("guitar");
+                chooseView("tab");
+              } else if (studio && t.role !== "arrangement")
+                chooseView("notes");
+              setTrackDrawer(false);
+            }}
+          >
+            <span>{t.name}</span>
+            <small>
+              {t.role === "vocal" && !t.analysisRevision
+                ? "音频已分离 · 旋律待分析"
+                : t.notes.length
+                  ? `${t.notes.length} 个音符`
+                  : t.asset
+                    ? "独立音频"
+                    : "暂无音符"}
+            </small>
+          </button>
+          {!pagesEdition && !professional && t.asset && (
             <button
               className="text-button"
-              onClick={() => setTrackDrawer(false)}
+              disabled={!!c.busy}
+              aria-label={`试听${t.name}`}
+              onClick={() => void c.playTracks([t.id], "audio")}
             >
-              收起
+              试听
             </button>
-          </header>
-          {visible.map((t) => (
-            <article
-              key={t.id}
-              className={`track-row ${t.id === c.activeTrackId ? "selected" : ""}`}
-              data-track-id={t.id}
-            >
-              <button
-                className="track-select"
-                aria-pressed={t.id === c.activeTrackId}
-                onClick={() => {
-                  c.selectTrack(t.id);
-                  if (t.id === "piano-arrangement") {
-                    setInstrument("piano");
-                    c.setMode("piano");
-                  } else if (!professional && t.role === "arrangement") {
-                    setInstrument("guitar");
-                    chooseView("tab");
-                  }
-                  setTrackDrawer(false);
-                }}
-              >
-                <span>{t.name}</span>
-                <small>
-                  {t.role === "vocal" && !t.analysisRevision
-                    ? "音频已分离 · 旋律待分析"
-                    : t.notes.length
-                      ? `${t.notes.length} 个音符`
-                      : t.asset
-                        ? "独立音频"
-                        : "暂无音符"}
-                </small>
-              </button>
-              {!professional && t.asset && (
-                <button
-                  className="text-button"
-                  disabled={!!c.busy}
-                  aria-label={`试听${t.name}`}
-                  onClick={() => void c.playTracks([t.id], "audio")}
-                >
-                  试听
-                </button>
-              )}
-              <div
-                className="track-actions"
-                hidden={!professional && c.monitorMode !== "mix"}
-              >
-                {c.monitorMode === "mix" && (
-                  <label>
-                    <input
-                      type="checkbox"
-                      aria-label={`${t.name}加入混合`}
-                      checked={c.mixTrackIds.has(t.id)}
-                      onChange={(e) =>
-                        c.setMixTrackIds((ids) => {
-                          const next = new Set(ids);
-                          e.target.checked ? next.add(t.id) : next.delete(t.id);
-                          return next;
-                        })
-                      }
-                    />
-                    混合
-                  </label>
-                )}
-                <button
-                  aria-label={`独听${t.name}`}
-                  aria-pressed={c.soloTrackId === t.id}
-                  onClick={() => {
-                    c.setSoloTrackId(c.soloTrackId === t.id ? null : t.id);
-                  }}
-                >
-                  独听
-                </button>
-                <button
-                  aria-label={`静音${t.name}`}
-                  aria-pressed={c.mutedTracks.has(t.id)}
-                  onClick={() => {
-                    c.setMutedTracks((ids) => {
+          )}
+          <div
+            className="track-actions"
+            hidden={!professional && c.monitorMode !== "mix"}
+          >
+            {c.monitorMode === "mix" && (
+              <label>
+                <input
+                  type="checkbox"
+                  aria-label={`${t.name}加入混合`}
+                  checked={c.mixTrackIds.has(t.id)}
+                  onChange={(e) =>
+                    c.setMixTrackIds((ids) => {
                       const next = new Set(ids);
-                      next.has(t.id) ? next.delete(t.id) : next.add(t.id);
+                      e.target.checked ? next.add(t.id) : next.delete(t.id);
                       return next;
-                    });
-                  }}
-                >
-                  静音
-                </button>
-                <details>
-                  <summary aria-label={`${t.name}音量`}>
-                    <Volume2 size={13} />
-                  </summary>
-                  <input
-                    type="range"
-                    aria-label={`${t.name}音量值`}
-                    min={0}
-                    max={1.5}
-                    step={0.05}
-                    value={c.trackVolumes[t.id] ?? 1}
-                    onChange={(e) => {
-                      c.setTrackVolumes((v) => ({
-                        ...v,
-                        [t.id]: Number(e.target.value),
-                      }));
-                    }}
-                  />
-                </details>
-              </div>
-              {professional && t.role === "vocal" && !t.analysisRevision && (
-                <button
-                  className="text-button"
-                  disabled={!!c.busy || !c.localReady}
-                  onClick={() =>
-                    void c.analyzeVocalTrack().catch((e) => c.notify(String(e)))
+                    })
                   }
-                >
-                  分析人声旋律
-                </button>
-              )}
-            </article>
-          ))}
-          {professional &&
-            c.tracks.some((t) =>
-              ["bass", "drums", "other"].includes(t.role),
-            ) && (
+                />
+                混合
+              </label>
+            )}
+            <button
+              aria-label={`独听${t.name}`}
+              aria-pressed={c.soloTrackId === t.id}
+              onClick={() => {
+                c.setSoloTrackId(c.soloTrackId === t.id ? null : t.id);
+              }}
+            >
+              独听
+            </button>
+            <button
+              aria-label={`静音${t.name}`}
+              aria-pressed={c.mutedTracks.has(t.id)}
+              onClick={() => {
+                c.setMutedTracks((ids) => {
+                  const next = new Set(ids);
+                  next.has(t.id) ? next.delete(t.id) : next.add(t.id);
+                  return next;
+                });
+              }}
+            >
+              静音
+            </button>
+            <details>
+              <summary aria-label={`${t.name}音量`}>
+                <Volume2 size={13} />
+              </summary>
+              <input
+                type="range"
+                aria-label={`${t.name}音量值`}
+                min={0}
+                max={1.5}
+                step={0.05}
+                value={c.trackVolumes[t.id] ?? 1}
+                onChange={(e) => {
+                  c.setTrackVolumes((v) => ({
+                    ...v,
+                    [t.id]: Number(e.target.value),
+                  }));
+                }}
+              />
+            </details>
+          </div>
+          {!pagesEdition &&
+            professional &&
+            t.role === "vocal" &&
+            !t.analysisRevision && (
               <button
                 className="text-button"
-                onClick={() => setExtras(!extras)}
+                disabled={!!c.busy || !c.localReady}
+                onClick={() =>
+                  void c.analyzeVocalTrack().catch((e) => c.notify(String(e)))
+                }
               >
-                {extras ? "收起伴奏声部" : "展开低音、鼓与其他器乐"}
+                分析人声旋律
               </button>
             )}
-          <p className="track-help">
+        </article>
+      ))}
+      {professional &&
+        c.tracks.some((t) => ["bass", "drums", "other"].includes(t.role)) && (
+          <button className="text-button" onClick={() => setExtras(!extras)}>
+            {extras ? "收起伴奏声部" : "展开低音、鼓与其他器乐"}
+          </button>
+        )}
+      {!studio && (
+        <p className="track-help">
+          {c.project.tracks?.length
+            ? "独奏润色按乐句选择人声或器乐主线。"
+            : "浏览器根据混音推断旋律与和弦。需要独立人声与伴奏时，可安装桌面分轨扩展。"}
+        </p>
+      )}
+    </aside>
+  );
+  return (
+    <section
+      data-studio={studio}
+      ref={root}
+      data-professional={professional}
+      data-reading={reading}
+      data-paper={paper}
+      className={`unified-workspace ${c.inspectorOpen ? "inspector-open" : ""} ${c.filtersOpen ? "filters-open" : ""}`}
+      aria-label="多轨音乐工作台"
+      onKeyDown={(e) => {
+        if (
+          e.code === "Space" &&
+          !["INPUT", "SELECT", "TEXTAREA", "BUTTON"].includes(
+            (e.target as HTMLElement).tagName,
+          ) &&
+          !(e.target as HTMLElement).closest('[role="application"]')
+        ) {
+          e.preventDefault();
+          togglePlay();
+        }
+      }}
+    >
+      <header className="workspace-title">
+        <div>
+          <strong>{c.project.name}</strong>
+          <small>
+            {desktop ? c.saved.replace("此浏览器", "本机") : c.saved} ·{" "}
             {c.project.tracks?.length
-              ? "独奏润色按乐句选择人声或器乐主线。"
-              : "浏览器根据混音推断旋律与和弦。需要独立人声与伴奏时，可安装桌面分轨扩展。"}
-          </p>
-        </aside>
+              ? "独立分轨"
+              : c.project.sourceKind === "demo"
+                ? "可试听与改编"
+                : "导入音乐"}
+            {studio && " · " + Number(c.project.bpm.toFixed(1)) + " BPM"}
+          </small>
+        </div>
+        <button
+          className="button secondary small"
+          disabled={
+            !c.ready ||
+            !!c.busy ||
+            (c.localMode === "accompaniment" &&
+              c.engineState?.status === "checking")
+          }
+          onClick={() =>
+            instrument === "piano"
+              ? pianoInput.current?.click()
+              : root.current
+                  ?.querySelector<HTMLInputElement>(
+                    '[data-testid="whole-audio-input"]',
+                  )
+                  ?.click()
+          }
+        >
+          <Upload size={15} />
+          上传音频 / MIDI
+        </button>
+        <div className="workspace-mode" role="group" aria-label="界面模式">
+          <button
+            type="button"
+            aria-pressed={!professional}
+            onClick={() => {
+              c.setAdvanced(false);
+              setProfessional(false);
+              setControls(false);
+              c.setInspectorOpen(false);
+              c.setFiltersOpen(false);
+            }}
+          >
+            常规模式
+          </button>
+          <button
+            type="button"
+            aria-pressed={professional}
+            onClick={() => {
+              setProfessional(true);
+              setControls(true);
+            }}
+          >
+            专业模式
+          </button>
+        </div>
+        {professional && !controls && (
+          <button
+            className="button secondary small"
+            onClick={() => setControls(true)}
+          >
+            <SlidersHorizontal size={15} />
+            编配与分析设置
+          </button>
+        )}
+        <div className="workspace-export">
+          <button
+            className="button secondary small"
+            aria-expanded={exporting}
+            onClick={() => setExporting(!exporting)}
+          >
+            <Download size={15} />
+            导出
+          </button>
+          {exporting && (
+            <div className="export-menu" onClick={() => setExporting(false)}>
+              <button onClick={() => void c.exportAs("project")}>
+                导出项目 JSON
+              </button>
+              {!pagesEdition && (
+                <button
+                  disabled={!c.local || !!c.busy}
+                  onClick={() => void c.exportBundle()}
+                >
+                  导出含音频工程
+                </button>
+              )}
+              {c.project.piano && (
+                <>
+                  <button onClick={() => void c.exportPiano("midi")}>
+                    钢琴 MIDI
+                  </button>
+                  <button onClick={() => void c.exportPiano("musicxml")}>
+                    钢琴 MusicXML
+                  </button>
+                </>
+              )}
+              {c.project.arrangement && (
+                <>
+                  <button onClick={() => void c.exportAs("midi")}>
+                    编配 MIDI
+                  </button>
+                  <button
+                    disabled={!!c.busy}
+                    onClick={() => void c.exportAs("mp3")}
+                  >
+                    编配 MP3
+                  </button>
+                  <button onClick={() => void c.exportAs("wav")}>
+                    编配 WAV
+                  </button>
+                  <button onClick={() => void c.exportAs("musicxml")}>
+                    编配 MusicXML
+                  </button>
+                  <button onClick={printA4Tab}>打印六线谱 PDF</button>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      </header>
+      <input
+        ref={pianoInput}
+        type="file"
+        className="visually-hidden"
+        accept="audio/*,.mid,.midi,.musicxml,.xml"
+        aria-label="上传钢琴素材"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = "";
+          if (file) void c.analyzeWhole(file, { soloPiano: true });
+        }}
+      />
+      {!studio && setup}
+      {reading && (
+        <div className="reader-toolbar">
+          <strong>{c.project.name}</strong>
+          <span />
+          <button
+            className="button secondary small"
+            onClick={() => {
+              const width =
+                root.current?.querySelector(".notation-body")?.clientWidth ??
+                794;
+              setZoom(paper ? Math.min(1, (width - 24) / 794) : 1);
+            }}
+          >
+            适合宽度
+          </button>
+          {paper && (
+            <button
+              className="button secondary small"
+              onClick={() => {
+                const box = root.current?.querySelector(".notation-body");
+                setZoom(
+                  Math.max(
+                    0.25,
+                    Math.min(
+                      (box?.clientWidth ?? 794) / 820,
+                      (box?.clientHeight ?? 1122) / 1160,
+                    ),
+                  ),
+                );
+              }}
+            >
+              适合整页
+            </button>
+          )}
+          <button
+            className="button secondary small"
+            aria-pressed={paper}
+            onClick={() => {
+              setPaper(!paper);
+              setZoom(1);
+              if (
+                !paper &&
+                c.mode === "guitar" &&
+                c.project.arrangement?.goal === "fingerstyle"
+              )
+                chooseView("rhythm");
+            }}
+          >
+            A4 预览
+          </button>
+          <button className="button secondary small" onClick={closeReader}>
+            <Minimize2 size={16} />
+            退出全屏
+          </button>
+        </div>
+      )}
+      <SharedTransport professional={professional} />
+      {c.local && !controls && !reading && <AnalysisEngine compact />}
+      {!studio && feedback}
+      <div className="workspace-content" hidden={controls}>
+        {studio ? (
+          <section
+            className="studio-rail"
+            aria-label="编配与轨道"
+            data-expanded={compactOpen}
+          >
+            <button
+              className="studio-toggle"
+              aria-expanded={compactOpen}
+              onClick={() => setCompactOpen(!compactOpen)}
+            >
+              <Sliders size={16} />
+              编配设置{" "}
+              <span>
+                {instrument === "piano"
+                  ? "钢琴双手谱"
+                  : {
+                      fingerstyle: "独奏指弹",
+                      melody: "单线练习",
+                      accompaniment: "弹唱伴奏",
+                    }[c.goal]}
+              </span>
+              <ChevronDown size={16} />
+            </button>
+            {setup}
+            {feedback}
+            {tracks}
+          </section>
+        ) : (
+          tracks
+        )}
         <div className="workspace-main">
           <nav className="score-view-tabs" aria-label="谱面视图">
             <button
@@ -685,7 +781,11 @@ export default function UnifiedWorkspace() {
             {c.project.piano && (
               <button
                 aria-pressed={c.mode === "piano"}
-                onClick={() => c.setMode("piano")}
+                onClick={() => {
+                  setInstrument("piano");
+                  c.setMode("piano");
+                  if (pagesEdition) c.selectTrack("piano-arrangement");
+                }}
               >
                 钢琴谱
               </button>

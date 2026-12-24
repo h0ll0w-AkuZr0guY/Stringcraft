@@ -223,7 +223,7 @@ export default function SourceControls({
             }
             disabled={!!busy}
           >
-            <option value="classic">稳定版 · 沿用 local.4</option>
+            <option value="classic">标准 · 优先稳定指型</option>
             <option value="phrasing">乐句实验 · 低音证据与演奏动作</option>
           </select>
         </label>

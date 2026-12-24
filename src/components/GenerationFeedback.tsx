@@ -20,7 +20,10 @@ export default function GenerationFeedback({
   }, [task?.id, task?.status]);
   useEffect(() => {
     if (!result || !task || task.status === "running") return;
-    target.current?.scrollIntoView({ block: "start", behavior: "instant" });
+    target.current?.scrollIntoView({
+      block: pagesEdition ? "nearest" : "start",
+      behavior: "instant",
+    });
     target.current?.focus({ preventScroll: true });
   }, [result, task?.id, task?.status]);
   if (!task) return null;
